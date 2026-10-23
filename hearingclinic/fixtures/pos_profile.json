@@ -50,8 +50,8 @@
   "update_stock": 1,
   "validate_stock_on_save": 0,
   "warehouse": "Stores - HC-PJ",
-  "write_off_account": "Write Off - HC",
-  "write_off_cost_center": "Main - HC",
+  "write_off_account": "Write Off - HC-PJ",
+  "write_off_cost_center": "Main - HC-PJ",
   "write_off_limit": 1.0
  },
  {
@@ -160,8 +160,8 @@
   "update_stock": 1,
   "validate_stock_on_save": 0,
   "warehouse": "Stores - HC-PJ",
-  "write_off_account": "Write Off - HC",
-  "write_off_cost_center": "Main - HC",
+  "write_off_account": "Write Off - HC-PJ",
+  "write_off_cost_center": "Main - HC-PJ",
   "write_off_limit": 1.0
  },
  {
