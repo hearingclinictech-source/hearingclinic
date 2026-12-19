@@ -1,64 +1,117 @@
 import frappe
+from frappe import _
 from frappe.utils import flt
-from hearingclinic.hearingclinic.doc_events.vac_payment_calculator import calculate_vac_payment_amounts
+from erpnext.accounts.doctype.sales_invoice.sales_invoice import get_bank_cash_account
+
+CARD_MODE = "Value Add Card"
 
 def validate(doc, method):
-    """Add VAC payment entry during validation (before submit)
+    """Make the card a normal payment on the invoice, so ERPNext books it.
 
-    This ensures the payment entry exists when ERPNext validates that POS invoices
-    have at least one payment method.
-
-    For return invoices, validates that VAC payment was properly copied from original.
+    The card pays first; other payment methods cover at most what is left.
+    For return invoices, validates that the card payment was copied from the original.
     """
     if not doc.value_add_card:
+        if doc.docstatus != 2 and not doc.is_return:
+            drop_card_payment(doc)
         return
 
-    # Only validate for draft documents
-    if doc.docstatus != 0:
-        return
+    # On submit too: validate runs with docstatus 1 then
+    validate_card_customer(doc)
 
-    try:
-        # Validate return invoices
-        if doc.is_return:
-            # Force update_outstanding_for_self to 0 for VAC returns
-            # This prevents ERPNext from trying to update the original invoice's outstanding
+    if doc.is_return:
+        if doc.docstatus == 0:
+            # Prevents ERPNext from trying to update the original invoice's outstanding
             doc.update_outstanding_for_self = 0
             validate_return_vac_payment(doc)
-            return
+        return
 
-        # For regular invoices, use payment calculator
-        amounts = calculate_vac_payment_amounts(doc)
-        vac_amount = amounts["vac_amount"]
+    apply_card_payment(doc)
 
-        # Only add payment entry if amount > 0
-        if vac_amount > 0:
-            # Add or update VAC payment entry in the payments table
-            existing_vac_payment = None
-            for payment in doc.payments:
-                if payment.mode_of_payment == "Value Add Card":
-                    existing_vac_payment = payment
-                    break
 
-            if existing_vac_payment:
-                # Update existing entry
-                existing_vac_payment.amount = vac_amount
-            else:
-                # Add new entry
-                doc.append("payments", {
-                    "mode_of_payment": "Value Add Card",
-                    "amount": vac_amount,
-                    "account": get_default_cash_account(doc.company),
-                    "type": "Cash"
-                })
+def drop_card_payment(doc):
+    """Remove the card payment from an invoice that no longer has a card"""
+    rows = [p for p in doc.payments if p.mode_of_payment == CARD_MODE]
+    for row in rows:
+        doc.remove(row)
+    if rows:
+        doc.card_amount_used = 0
+        recalculate(doc)
+
+
+def apply_card_payment(doc):
+    precision = doc.precision("grand_total")
+    total = flt(doc.rounded_total or doc.grand_total, precision)
+    balance = flt(frappe.db.get_value("Value Add Card", doc.value_add_card, "current_balance"))
+    card_amount = flt(max(min(balance, total), 0), precision)
+    remainder = flt(total - card_amount, precision)
+
+    others = sorted(
+        (p for p in doc.payments if p.mode_of_payment != CARD_MODE),
+        key=lambda p: not p.default,
+    )
+    card_rows = [p for p in doc.payments if p.mode_of_payment == CARD_MODE]
+    entered = sum(flt(p.amount) for p in others)
+    partial = flt(doc.custom_partial_payment_amount, precision)
+
+    if remainder <= 0:
+        if entered > 0:
+            frappe.msgprint(_("The Value Add Card covers the invoice. Other payments were removed."))
+        amounts = [0] * len(others)
+        doc.custom_partial_payment_amount = 0
+    elif others and (partial > 0 or entered <= 0):
+        # The amount asked for, or else the whole remainder, on the default method
+        first = min(partial, remainder) if partial > 0 else remainder
+        amounts = [first] + [0] * (len(others) - 1)
+    else:
+        # Keep what was entered, but never more than the remainder
+        amounts, left = [], remainder
+        for row in others:
+            amounts.append(min(flt(row.amount), left))
+            left = flt(left - amounts[-1], precision)
+
+    for row, amount in zip(others, amounts):
+        if amount > 0:
+            set_amount(doc, row, amount)
         else:
-            # Remove any existing VAC payment entry if amount is 0
-            for payment in list(doc.payments):
-                if payment.mode_of_payment == "Value Add Card":
-                    doc.remove(payment)
+            doc.remove(row)
 
-    except Exception as e:
-        frappe.log_error(f"Error in VAC validate hook: {str(e)}")
-        frappe.throw(f"Failed to validate VAC payment: {str(e)}")
+    if card_amount > 0:
+        row = card_rows[0] if card_rows else doc.append("payments", {"mode_of_payment": CARD_MODE})
+        # The account is a setting on the Mode of Payment
+        row.account = get_bank_cash_account(CARD_MODE, doc.company)["account"]
+        row.type = "Cash"
+        set_amount(doc, row, card_amount)
+        # ERPNext only books payments of POS invoices
+        doc.is_pos = 1
+    else:
+        for row in card_rows:
+            doc.remove(row)
+
+    for idx, row in enumerate(doc.payments, 1):
+        row.idx = idx
+
+    doc.card_amount_used = card_amount
+    recalculate(doc)
+
+
+def set_amount(doc, row, amount):
+    row.amount = amount
+    row.base_amount = flt(amount * flt(doc.conversion_rate or 1), row.precision("base_amount"))
+
+
+def recalculate(doc):
+    """ERPNext has already worked out paid, outstanding and status before this hook"""
+    doc.calculate_taxes_and_totals()
+    doc.is_partial_payment = 1 if doc.is_pos and doc.paid_amount > 0 and doc.outstanding_amount > 0 else 0
+    doc.custom_amount_paid_this_transaction = doc.paid_amount
+    doc.set_status()
+
+
+def validate_card_customer(doc):
+    """A card may only pay for its own customer's invoices"""
+    if frappe.db.get_value("Value Add Card", doc.value_add_card, "customer") != doc.customer:
+        frappe.throw(f"Value Add Card {doc.value_add_card} does not belong to customer {doc.customer}")
 
 
 def validate_return_vac_payment(doc):
@@ -182,60 +235,36 @@ def process_return_refund(doc, card):
 
 
 def process_regular_payment(doc, card):
-    """Process VAC payment for regular invoice
+    """Take the invoice's card payment off the card
 
-    Args:
-        doc: Sales Invoice document
-        card: Value Add Card document
-
-    Raises:
-        frappe.ValidationError: If payment cannot be processed
+    The invoice itself already carries the payment, booked by ERPNext.
     """
-    # Use payment calculator for consistent amounts
-    amounts = calculate_vac_payment_amounts(doc)
-    vac_amount = amounts["vac_amount"]
+    amount = sum(flt(p.amount) for p in doc.payments if p.mode_of_payment == CARD_MODE)
 
-    if vac_amount == 0:
-        # Zero balance card - no transaction to create, just update invoice status
-        doc.db_set("card_amount_used", 0, update_modified=False)
-        doc.db_set("outstanding_amount", doc.grand_total, update_modified=False)
-        doc.db_set("status", "Unpaid", update_modified=False)
+    if amount <= 0:
         frappe.msgprint(
-            "Value Add Card has zero balance. No payment was processed from the card.",
+            _("Value Add Card has zero balance. No payment was processed from the card."),
             indicator="orange"
         )
         return
 
-    # Use the card's add_transaction method with "Purchase" type
+    balance = flt(frappe.db.get_value("Value Add Card", card.name, "current_balance", for_update=True))
+    if amount > balance:
+        frappe.throw(_("The card balance is now lower than the card payment. Save the invoice again."))
+
     result = card.add_transaction(
         transaction_type="Purchase",
-        amount=vac_amount,
+        amount=amount,
         reference_doctype="Sales Invoice",
         reference_name=doc.name,
         remarks=f"Payment for invoice {doc.name}"
     )
 
-    # Update sales invoice
-    doc.db_set("card_amount_used", vac_amount, update_modified=False)
-
-    # Calculate outstanding using calculator
-    outstanding = amounts["outstanding"]
-
-    # Update invoice status
-    if outstanding <= 0:
-        doc.db_set("status", "Paid", update_modified=False)
-        doc.db_set("outstanding_amount", 0, update_modified=False)
-    else:
-        doc.db_set("status", "Partly Paid", update_modified=False)
-        doc.db_set("outstanding_amount", outstanding, update_modified=False)
-
-    # Add VAC payment to payments table
-    add_vac_to_pos_payments(doc, vac_amount)
-
     frappe.msgprint(
-        f"Value Add Card charged: {frappe.format_value(vac_amount, dict(fieldtype='Currency'))}. "
-        f"Remaining balance: {frappe.format_value(result['balance_after'], dict(fieldtype='Currency'))}. "
-        f"Outstanding: {frappe.format_value(outstanding if outstanding > 0 else 0, dict(fieldtype='Currency'))}",
+        _("Value Add Card charged: {0}. Remaining balance: {1}.").format(
+            frappe.format_value(amount, dict(fieldtype="Currency")),
+            frappe.format_value(result["balance_after"], dict(fieldtype="Currency")),
+        ),
         indicator="green"
     )
 
@@ -279,29 +308,3 @@ def on_cancel(doc, method):
     except Exception as e:
         frappe.log_error(f"Error cancelling transaction: {str(e)}")
         frappe.throw(f"Failed to cancel transaction: {str(e)}")
-
-
-def add_vac_to_pos_payments(doc, amount):
-    existing = frappe.db.exists("Sales Invoice Payment", {
-        "parent": doc.name,
-        "mode_of_payment": "Value Add Card"
-    })
-    
-    if existing:
-        frappe.db.set_value("Sales Invoice Payment", existing, "amount", amount)
-    else:
-        frappe.get_doc({
-            "doctype": "Sales Invoice Payment",
-            "parent": doc.name,
-            "parenttype": "Sales Invoice",
-            "parentfield": "payments",
-            "mode_of_payment": "Value Add Card",
-            "amount": amount,
-            "account": get_default_cash_account(doc.company),
-            "type": "Cash"
-        }).insert(ignore_permissions=True)
-
-
-def get_default_cash_account(company):
-    company_doc = frappe.get_cached_doc("Company", company)
-    return company_doc.default_cash_account

@@ -177,7 +177,8 @@ def override_pos_payment_amount(doc, method=None):
         doc: Sales Invoice document
         method: Hook method name (unused)
     """
-    if not doc.is_pos:
+    # Card invoices are worked out in handle_vac_sales_invoice
+    if not doc.is_pos or doc.value_add_card:
         return
 
     # Only process for unsaved/unsubmitted documents
