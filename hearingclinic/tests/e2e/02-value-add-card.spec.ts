@@ -10,8 +10,10 @@
 
 import { test, expect } from '@playwright/test';
 import { FrappeHelper } from './helpers/frappe-helpers';
+import * as flow from './helpers/sales-flow';
 
 test.describe('Value Add Card Management', () => {
+  test.describe.configure({ timeout: 120000 });
   let frappe: FrappeHelper;
   let testCustomer: string;
 
@@ -181,7 +183,7 @@ test.describe('Value Add Card Management', () => {
 
     // Get VAC name
     const vacUrl = page.url();
-    const vacName = vacUrl.split('/').pop() || '';
+    const vacName = decodeURIComponent(vacUrl.split('/').pop() || '');
 
     // Verify initial status is Active
     let status = await frappe.getFieldValue('status');
@@ -196,47 +198,27 @@ test.describe('Value Add Card Management', () => {
     await frappe.selectFieldValue('pos_profile', 'Cash');
     await page.waitForTimeout(500);
 
-    // Add item - ACC-0012 has price of 300 RM
-    // Don't call addChildRow - Sales Invoice always has an empty row 1 pre-populated
-    await frappe.selectChildLinkValue('items', 1, 'item_code', 'ACC-0012');
-    await page.waitForTimeout(1000);
-
-    // Set quantity - rate will come from item price (300 RM)
-    await frappe.setChildValue('items', 1, 'qty', '2');
+    await flow.setItems(page, [{ item_code: flow.ITEMS.accessory, qty: 2 }]);
     await page.waitForTimeout(500);
 
     await frappe.saveForm();
 
     // Apply VAC via the button
-    const vacButton = page.locator('button:has-text("Apply Value Add Card")');
-    await vacButton.click();
+    await flow.applyValueAddCardFromActions(page);
     await page.waitForTimeout(1000);
 
     // Select the VAC in the dialog
-    const vacLinkInput = page.locator('.modal-dialog [data-fieldname="value_add_card"] input');
-    await vacLinkInput.fill(vacName);
-    await page.waitForTimeout(500);
-    await page.keyboard.press('Enter');
-    await page.waitForTimeout(500);
-
-    // Click Apply button in dialog
-    const applyButton = page.locator('.modal-dialog .btn-primary:has-text("Apply")');
-    await applyButton.click();
+    await flow.chooseCardInDialog(page, vacName);
     await page.waitForTimeout(2000);
 
     // Submit the invoice
-    await frappe.submitForm();
+    await flow.saveAndSubmit(page);
 
-    // Check VAC status
-    await frappe.openDoc('Value Add Card', vacName);
-    const currentBalance = await frappe.getFieldValue('current_balance');
-    expect(parseFloat(currentBalance)).toBe(1000); // 1600 - 600 (2 items @ 300 each)
-
-    status = await frappe.getFieldValue('status');
-    expect(status).toBe('Partially Used');
-
-    // Cleanup - delete VAC (will cascade to invoice)
-    await frappe.deleteDoc();
+    // Check VAC status as saved on the server
+    const [card] = await flow.getList(page, 'Value Add Card', { name: vacName }, ['current_balance', 'status']);
+    expect(card.current_balance).toBe(1000); // 1600 - 600 (2 items @ 300 each)
+    expect(card.status).toBe('Partially Used');
+    // No cleanup: a card used by a submitted invoice cannot be deleted.
   });
 
   test('should show card as Fully Used when balance is zero', async ({ page }) => {
@@ -255,7 +237,7 @@ test.describe('Value Add Card Management', () => {
 
     // Get VAC name
     const vacUrl = page.url();
-    const vacName = vacUrl.split('/').pop() || '';
+    const vacName = decodeURIComponent(vacUrl.split('/').pop() || '');
 
     // Create Sales Invoice to fully use the VAC (160)
     await frappe.createNewDoc('Sales Invoice', true);
@@ -266,48 +248,27 @@ test.describe('Value Add Card Management', () => {
     await frappe.selectFieldValue('pos_profile', 'Cash');
     await page.waitForTimeout(500);
 
-    // Add item - ACC-0012 has price of 300 RM
-    // VAC balance is 320 (200 * 1.6), item costs 300
-    // Don't call addChildRow - Sales Invoice always has an empty row 1 pre-populated
-    await frappe.selectChildLinkValue('items', 1, 'item_code', 'ACC-0012');
-    await page.waitForTimeout(1000);
-
-    // Set quantity - rate will come from item price (300 RM)
-    await frappe.setChildValue('items', 1, 'qty', '1');
+    await flow.setItems(page, [{ item_code: flow.ITEMS.accessory, qty: 1 }]);
     await page.waitForTimeout(500);
 
     await frappe.saveForm();
 
     // Apply VAC via the button
-    const vacButton = page.locator('button:has-text("Apply Value Add Card")');
-    await vacButton.click();
+    await flow.applyValueAddCardFromActions(page);
     await page.waitForTimeout(1000);
 
     // Select the VAC in the dialog
-    const vacLinkInput = page.locator('.modal-dialog [data-fieldname="value_add_card"] input');
-    await vacLinkInput.fill(vacName);
-    await page.waitForTimeout(500);
-    await page.keyboard.press('Enter');
-    await page.waitForTimeout(500);
-
-    // Click Apply button in dialog
-    const applyButton = page.locator('.modal-dialog .btn-primary:has-text("Apply")');
-    await applyButton.click();
+    await flow.chooseCardInDialog(page, vacName);
     await page.waitForTimeout(2000);
 
     // Submit the invoice
-    await frappe.submitForm();
+    await flow.saveAndSubmit(page);
 
-    // Check VAC status
-    await frappe.openDoc('Value Add Card', vacName);
-    const currentBalance = await frappe.getFieldValue('current_balance');
-    expect(parseFloat(currentBalance)).toBe(0);
-
-    const status = await frappe.getFieldValue('status');
-    expect(status).toBe('Fully Used');
-
-    // Cleanup
-    await frappe.deleteDoc();
+    // Check VAC status as saved on the server
+    const [card] = await flow.getList(page, 'Value Add Card', { name: vacName }, ['current_balance', 'status']);
+    expect(card.current_balance).toBe(0);
+    expect(card.status).toBe('Fully Used');
+    // No cleanup: a card used by a submitted invoice cannot be deleted.
   });
 
   test.afterAll(async ({ browser }) => {
