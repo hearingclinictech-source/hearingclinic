@@ -225,7 +225,7 @@ def create_maintenance_schedule_doc(doc, serial_numbers, warranty_months, start_
         "item_name": f'{doc.customer} - {reference_item.item_code}',
         "start_date": start_date,
         "end_date": add_months(start_date, warranty_months),
-        "periodicity": "Monthly",
+        "periodicity": "Random",  # visit dates are set by us; ERPNext rejects a count that does not match "Monthly"
         "no_of_visits": total_visits,
         "sales_person": getattr(doc, 'sales_person', None)
     })

@@ -168,7 +168,7 @@ def create_extension_maintenance_schedule(sales_invoice, warranty_months, start_
         "item_name": f'{sales_invoice.customer} - {warranty_item.item_code} Extension',
         "start_date": start_date,
         "end_date": add_months(start_date, warranty_months),
-        "periodicity": "Monthly",
+        "periodicity": "Random",  # visit dates are set by us; ERPNext rejects a count that does not match "Monthly"
         "no_of_visits": recurring_visits,
         "sales_person": getattr(sales_invoice, 'sales_person', None)
     })
