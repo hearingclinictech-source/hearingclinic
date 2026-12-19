@@ -8,7 +8,7 @@
   "allow_zero_qty_in_sales_order": 0,
   "blanket_order_allowance": 0.0,
   "cust_master_name": "Customer Name",
-  "customer_group": "All Customer Groups",
+  "customer_group": "Individual",
   "dn_required": "No",
   "docstatus": 0,
   "doctype": "Selling Settings",
