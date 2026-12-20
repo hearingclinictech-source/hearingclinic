@@ -48,6 +48,8 @@ test.describe('Warranty Extension', () => {
     expect(invoice.customer).toBe(customer);
     expect(invoice.items).toHaveLength(1);
     expect(invoice.items[0].item_group).toBe('Warranty Extension');
+    // Without an item price the invoice is RM 0 and the payment checks below prove nothing
+    expect(invoice.grand_total, 'the extension item has no price').toBeGreaterThan(0);
     expect(invoice.items[0].custom_warranty_serial_number).toBe(serials.join(' | '));
     expect(invoice.items[0].custom_extension_start_date).toBe(lastVisit);
   });
