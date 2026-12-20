@@ -9,10 +9,9 @@ from hearingclinic.hearingclinic.doc_events.customer_duplicate_check import (
 	check_for_duplicates_before_insert
 )
 
-# Load ERPNext fixtures - Only need Customer Group and Territory
-# We create our own test customers to avoid Lead circular dependency
-test_dependencies = ["Customer Group", "Territory"]
-test_ignore = ["Customer", "Lead"]  # Avoid circular dependency
+# The tests use the site's own data. ERPNext's test records are not loaded.
+test_dependencies = []
+test_ignore = ["Customer", "Lead"]
 
 
 class TestCustomerDuplicateCheck(FrappeTestCase):

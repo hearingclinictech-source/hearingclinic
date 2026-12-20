@@ -7,9 +7,9 @@ from frappe.tests.utils import FrappeTestCase
 from frappe.utils import nowdate, add_days, add_months
 import json
 
-# Load ERPNext fixtures - We create custom test customers and items to avoid Lead circular dependency
-test_dependencies = ["Customer Group", "Territory", "Item Group", "UOM", "Warehouse"]
-test_ignore = ["Customer", "Lead", "Item"]  # Avoid circular dependency
+# The tests use the site's own data. ERPNext's test records are not loaded.
+test_dependencies = []
+test_ignore = ["Customer", "Lead"]
 
 
 class TestValueAddCardAPI(FrappeTestCase):
