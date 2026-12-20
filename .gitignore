@@ -22,3 +22,5 @@ playwright-report/
 # Test data
 _test_*
 test_*.db
+# Site configuration exported from staging (clinic data, keep out of the public repo)
+scripts/test_site/config.json
