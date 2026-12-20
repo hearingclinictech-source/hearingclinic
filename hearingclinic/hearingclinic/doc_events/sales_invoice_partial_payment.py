@@ -37,6 +37,10 @@ def record_final_payment(invoice_name, payment_amount, mode_of_payment,
     if invoice.docstatus != 1:
         frappe.throw(_("Sales Invoice must be submitted"))
     
+    # A Payment Entry books money but does not touch any card
+    if mode_of_payment == "Value Add Card":
+        frappe.throw(_("A Value Add Card cannot be used for a final payment. Choose another mode of payment."))
+
     # Validate payment amount
     payment_amount = flt(payment_amount)
     outstanding_amount = flt(invoice.outstanding_amount)

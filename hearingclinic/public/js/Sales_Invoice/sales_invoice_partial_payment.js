@@ -6,10 +6,10 @@
 
 frappe.ui.form.on('Sales Invoice', {
     refresh: function(frm) {
-        // Add "Record Final Payment" button for partly paid POS invoices
+        // Add "Record Final Payment" button for open POS and card invoices
         if (frm.doc.docstatus === 1 && 
             frm.doc.outstanding_amount > 0 && 
-            frm.doc.is_pos === 1) {
+            (frm.doc.is_pos === 1 || frm.doc.value_add_card)) {
             
             frm.add_custom_button(__('Record Final Payment'), function() {
                 record_final_payment(frm);
@@ -87,7 +87,9 @@ function record_final_payment(frm) {
                 get_query: function() {
                     return {
                         filters: {
-                            'enabled': 1
+                            'enabled': 1,
+                            // A card is charged through the invoice, see "Apply Value Add Card"
+                            'name': ['!=', 'Value Add Card']
                         }
                     };
                 }

@@ -1,6 +1,6 @@
 import frappe
 from frappe import _
-from frappe.utils import flt
+from frappe.utils import flt, fmt_money
 from erpnext.accounts.doctype.sales_invoice.sales_invoice import get_bank_cash_account
 
 CARD_MODE = "Value Add Card"
@@ -45,6 +45,7 @@ def apply_card_payment(doc):
     balance = flt(frappe.db.get_value("Value Add Card", doc.value_add_card, "current_balance"))
     card_amount = flt(max(min(balance, total), 0), precision)
     remainder = flt(total - card_amount, precision)
+    warn_if_balance_dropped(doc, balance)
 
     others = sorted(
         (p for p in doc.payments if p.mode_of_payment != CARD_MODE),
@@ -87,12 +88,36 @@ def apply_card_payment(doc):
     else:
         for row in card_rows:
             doc.remove(row)
+        # An empty card and nothing else: ERPNext refuses a POS invoice without a payment
+        if not doc.payments:
+            doc.is_pos = 0
 
     for idx, row in enumerate(doc.payments, 1):
         row.idx = idx
 
     doc.card_amount_used = card_amount
     recalculate(doc)
+
+
+def warn_if_balance_dropped(doc, balance):
+    """Say so when the card no longer holds what this invoice was saved to take from it,
+    because another invoice used it in the meantime. The rest stays open.
+    """
+    saved = doc.get_doc_before_save()
+    expected = flt(saved.card_amount_used) if saved and saved.value_add_card == doc.value_add_card else 0
+    if balance >= expected:
+        return
+
+    frappe.msgprint(
+        _("Value Add Card {0} does not have enough balance: it holds {1}, but {2} was to be paid with it. "
+          "The difference stays open on this invoice.").format(
+            doc.value_add_card,
+            fmt_money(balance, currency=doc.currency),
+            fmt_money(expected, currency=doc.currency),
+        ),
+        title=_("Card Balance Too Low"),
+        indicator="orange",
+    )
 
 
 def set_amount(doc, row, amount):
