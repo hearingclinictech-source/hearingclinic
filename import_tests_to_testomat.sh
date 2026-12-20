@@ -34,20 +34,6 @@ SCRIPT_PATH="$(readlink -f "${BASH_SOURCE[0]}")"
 SCRIPT_DIR="$(dirname "$SCRIPT_PATH")"
 cd "$SCRIPT_DIR" || exit 1
 
-# Import Frontend Tests (Jest)
-echo -e "${GREEN}Importing Frontend Tests (Jest)...${NC}"
-echo "========================================"
-
-if command -v npx &> /dev/null; then
-    # Import Jest tests
-    npx check-tests@latest jest 'hearingclinic/tests/frontend/**/*.js' --create
-    echo -e "${GREEN}✓${NC} Frontend tests imported"
-else
-    echo -e "${RED}Error: npx not found. Please install Node.js${NC}"
-    exit 1
-fi
-echo ""
-
 # Import Backend Tests (Python)
 echo -e "${GREEN}Importing Backend Tests (Python)...${NC}"
 echo "========================================"

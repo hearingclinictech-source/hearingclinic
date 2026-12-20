@@ -78,10 +78,6 @@ if [ "$TESTOMAT_ENABLED" = true ]; then
     if command -v npx &> /dev/null; then
         cd "$SCRIPT_DIR"
 
-        # Update test IDs in frontend tests
-        echo -e "${BLUE}Updating frontend test IDs...${NC}"
-        npx -y check-tests@latest jest 'hearingclinic/tests/frontend/**/*.js' --update-ids 2>&1 | grep -v "warn" || true
-
         # Update test IDs in backend tests
         echo -e "${BLUE}Updating backend test IDs...${NC}"
         npx -y check-tests@latest pytest 'hearingclinic/**/*.py' --update-ids 2>&1 | grep -v "warn" || true

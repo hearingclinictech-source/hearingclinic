@@ -6,13 +6,12 @@
 - **Are edge cases covered?** Mostly not. The Value Add Card is the exception.
 - **Does a pass prove it works?** Not for every test. ⚠ marks tests that check less than their name suggests.
 
-## The three layers
+## The two layers
 
 | Layer | Tests | Last result (dev, 2026-12-20) | What it really checks |
 |---|---|---|---|
 | Browser (Playwright, `hearingclinic/tests/e2e/`) | 41 | 40 pass (one of them a known bug, expected to fail), 1 skipped | The real app, end to end |
 | Backend (Python, `test_*.py`) | 102 | 102 pass | Real server code, unevenly |
-| Jest (`hearingclinic/tests/frontend/`) | 101 | 101 pass | **Not the app.** No file loads anything from `public/js` |
 
 ## How to run (dev container)
 
@@ -55,7 +54,7 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 
 1. Report results to QA Studio (`sit` on dev, `rtp` on staging).
 2. Add the package unfolding test and the money cases.
-3. Move useful Jest cases to Playwright, then delete Jest.
+3. Cover in Playwright what the deleted Jest tests described but no test checks yet: package expansion and its buttons, the Customer screen panels (loading, empty, errors, escaping of visit notes) and POS Profile payment methods. The Jest tests are in git history before their removal.
 
 ## Browser tests: use cases
 
@@ -298,133 +297,3 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 | `test_disabled_bundles_are_not_used` | A disabled package is ignored (⚠ checks test data or ERPNext, not the clinic's code) |
 | `test_bundle_with_multiple_quantities` | A package can hold several of one part (⚠ checks test data or ERPNext, not the clinic's code) |
 | `test_item_standard_rates_are_preserved` | Component list prices stay on the item (⚠ checks test data or ERPNext, not the clinic's code) |
-
-## Jest tests: use cases
-
-These describe what each test is meant to cover. **None of them runs the app's code**, so a pass says nothing about the app.
-
-### Package script — `test_auto_expand_packages.js` (24)
-
-| Test | Intended use case |
-|---|---|
-| should check if item has Product Bundle when item_code is set | Choosing an item checks whether it is a package |
-| should fetch Product Bundle details when bundle exists | The package's parts are fetched |
-| should prevent duplicate component additions | Parts are not added twice |
-| should determine if item rate should be set to zero | Which parts are priced at 0 |
-| should add bundle components as child rows | Parts are added as invoice lines |
-| should set component rates to zero after price is loaded | Part prices become 0 after the price has loaded |
-| should wait for ERPNext to set rate before overriding | Wait for ERPNext's price before overwriting it |
-| should show success alert when components are added | Staff are told the parts were added |
-| should add custom button for setting component rates to zero | Button to set part prices to 0 |
-| should add custom button for expanding all bundles | Button to expand all packages |
-| should handle expand all bundles functionality | "Expand all" expands each package |
-| should not expand already expanded bundles | Already expanded packages are left alone |
-| should show dialog when manually setting component rates to zero | Confirmation before setting prices to 0 |
-| should count items updated when setting rates to zero | Staff are told how many lines changed |
-| should handle no items in invoice gracefully | "Expand all" on an empty invoice |
-| should handle no bundles found | "Expand all" with no packages |
-| should show appropriate alert for all bundles already expanded | Message when everything is already expanded |
-| should fetch item_group before setting item_code | Item group is known before the line is filled |
-| should set quantity from bundle component | Part quantity comes from the package |
-| should refresh items field after adding components | Lines are redrawn after adding parts |
-| should handle promise chain for adding multiple components | Several parts are added in turn |
-| should handle -PAIR items specially | -PAIR items keep their price |
-| should check for disabled Product Bundles | Disabled packages are ignored |
-| should handle items without item_code | Empty invoice lines are ignored |
-
-### Customer screen: devices — `test_customer_info_devices.js` (18)
-
-| Test | Intended use case |
-|---|---|
-| should load purchase history when customer form refreshes | History loads when the customer is opened |
-| should display loading message initially | A loading message shows first |
-| should handle no purchase history gracefully | A customer without purchases |
-| should load sales invoices for customer | The customer's invoices are loaded |
-| should load delivery notes for tracking device serials | Serial numbers come from delivery notes |
-| should filter items to show only Hearing Aids group | Only hearing aids are listed |
-| should calculate total revenue from all items | Total spent is added up |
-| should display summary statistics | Summary figures are shown |
-| should display device serial numbers from delivery notes | Device serial numbers are shown |
-| should display ear information with color coding | Ear is colour coded |
-| should format currency values correctly | Amounts are formatted as money |
-| should handle tab switching between Summary and Details | Switching between summary and details |
-| should handle errors gracefully | Loading errors are handled |
-| should group items by item_code for summary | Summary is grouped by item |
-| should create clickable links to related documents | Documents are clickable |
-| should sort items by total amount descending | Summary is sorted by amount |
-| should calculate average rate correctly | Average price is calculated |
-| should handle items without delivery notes | Sales without a delivery note |
-
-### Customer screen: maintenance — `test_customer_info_maintenance.js` (25)
-
-| Test | Intended use case |
-|---|---|
-| should load maintenance schedules on customer form refresh | Schedules load when the customer is opened |
-| should display loading message initially | A loading message shows first |
-| should handle no maintenance schedules gracefully | A customer without schedules |
-| should load maintenance schedules for customer | The customer's schedules are loaded |
-| should load maintenance visits for customer | The customer's visits are loaded |
-| should calculate remaining schedule items correctly | Remaining visits are counted |
-| should identify active schedules | Active schedules are recognised |
-| should identify expired schedules | Expired schedules are recognised |
-| should count cancelled schedules | Cancelled schedules are counted |
-| should get status badge for schedules | Schedule status badge |
-| should get completion status badge for visits | Visit completion badge |
-| should find last completed visit date | Date of the last visit |
-| should find next scheduled visit | Date of the next visit |
-| should extract work done from visit | Work done on a visit is shown |
-| should handle work done from purposes array | Work done listed per purpose |
-| should count visit statistics | Visit statistics |
-| should support tab switching between schedules and visits | Switching between schedules and visits |
-| should sort visits by date descending | Newest visits first |
-| should handle unscheduled visits | Unplanned visits |
-| should create clickable links to schedules and visits | Schedules and visits are clickable |
-| should handle promises for loading multiple schedules | Several schedules load together |
-| should handle error when loading schedules | Loading errors are handled |
-| should escape HTML in work done descriptions | Visit notes cannot inject HTML |
-| should handle empty schedule_items array | A schedule with no lines |
-| should filter visits by maintenance schedule | Visits are filtered by schedule |
-
-### Assorted screen behaviour — `test_customer_ui.js` (22)
-
-| Test | Intended use case |
-|---|---|
-| should format male customer ID with blue badge | Male ID shown with a blue badge |
-| should format female customer ID with pink badge | Female ID shown with a pink badge |
-| should handle missing customer ID gracefully | Customer without an ID |
-| should display customer since date | "Customer since" date is shown |
-| should show P for customers with purchases | Buyers marked P |
-| should show NP for customers without purchases | Non-buyers marked NP |
-| should validate card has sufficient balance | Card balance is enough |
-| should warn when card balance is insufficient | Warning when the card balance is too low |
-| should filter active cards with balance > 0 | Only cards with money left are offered |
-| should display card selection dialog with customer filter | Card choice limited to the customer |
-| should calculate remaining balance correctly | Remaining amount after a part payment |
-| should mark invoice as partially paid | Invoice marked partly paid |
-| should validate payment does not exceed grand total | Payment cannot exceed the total |
-| should extract items from sales invoice | Delivery note takes the invoice items |
-| should allow adding serial numbers to delivery note items | Serial numbers can be entered |
-| should calculate warranty end date | Warranty end date is calculated |
-| should allow selecting warranty duration | Warranty length can be chosen |
-| should validate required fields | Required fields at quick registration |
-| should accept optional NRIC field | NRIC is optional |
-| should format currency correctly | Money formatting |
-| should format date for display | Date formatting |
-| should safely handle null values | Empty values do not break the screen |
-
-### POS Profile payment — `test_pos_profile_payment_fix.js` (12)
-
-| Test | Intended use case |
-|---|---|
-| should fetch the POS Profile details | Choosing a POS Profile reads its settings |
-| should clear existing payments table | Old payment lines are removed |
-| should add payment method from POS Profile | The profile's payment method is added |
-| should fetch and set bank account for payment method | The bank account is filled in |
-| should refresh payments field after applying changes | The payment table is redrawn |
-| should add all payment methods from POS Profile | A profile with several payment methods adds them all |
-| should not apply POS Profile payments | No change when the invoice is not a POS sale |
-| should not apply any payments | No change without a POS Profile |
-| should handle POS Profile with no payment methods | A profile without payment methods |
-| should handle API error when fetching POS Profile | Error while reading the profile |
-| should handle API error when fetching bank account | Error while reading the bank account |
-| should correctly handle switching from Bank Transfer to Credit Card POS Profile | Switching from bank transfer to credit card |

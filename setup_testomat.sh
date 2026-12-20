@@ -85,12 +85,6 @@ echo ""
 # Step 6: Import tests to Testomat.io
 echo -e "${BLUE}Importing tests to Testomat.io...${NC}"
 
-# Import JavaScript tests first (easier)
-echo -e "  ${YELLOW}→${NC} Importing frontend JavaScript tests..."
-npx check-tests jest 'hearingclinic/tests/frontend/**/*.js' --create 2>/dev/null && \
-    echo -e "${GREEN}✓${NC} Frontend tests imported" || \
-    echo -e "${YELLOW}!${NC} Frontend import - run manually: npm run test:testomat:import${NC}"
-
 # For Python tests, we'll use JUnit XML approach
 echo -e "  ${YELLOW}→${NC} Backend Python tests will be imported on first test run"
 echo -e "    ${BLUE}Tip:${NC} Run ./run_tests_with_reporting.sh to send results"
