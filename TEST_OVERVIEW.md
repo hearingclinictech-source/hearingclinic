@@ -10,7 +10,7 @@
 
 | Layer | Tests | Last result (dev, 2026-12-20) | What it really checks |
 |---|---|---|---|
-| Browser (Playwright, `hearingclinic/tests/e2e/`) | 54 | 54 pass (two of them known bugs, expected to fail); specs 02, 07 and 09 rerun after the card warning, 03 run on its own | The real app, end to end |
+| Browser (Playwright, `hearingclinic/tests/e2e/`) | 60 | 60 pass (seven of them known bugs, expected to fail); specs 02, 07 and 09 rerun after the card warning, 03 and 10 run on their own | The real app, end to end |
 | Backend (Python, `test_*.py`) | 102 | 102 pass | Real server code, unevenly |
 
 ## How to run (dev container)
@@ -45,7 +45,10 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
   - A part already on the invoice stops the whole package from being added, warranty included.
   - A second, different package is not expanded, because the packages share parts.
   - Changing the package quantity does not change the part quantities.
-- Delivery note with a hearing aid but no serial number; cancelling a delivery note or extension.
+- Known bugs (spec 10):
+  - A delivery note without serial numbers, or with only one of two, is submitted without a warning; the device is missing from the maintenance schedule.
+  - A second delivery note for the same invoice is accepted.
+  - Cancelling a delivery note or an extension invoice leaves its maintenance schedule active.
 - Other warranty lengths, sales late in a month, a sale without a package.
 
 **Customers and other**
@@ -168,6 +171,17 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 | should warn and leave everything open when the card is empty by then | The card was emptied in the meantime: warning, the whole amount stays open and can be collected |
 | should not offer or accept "Value Add Card" as a final payment | A card cannot be booked as an instalment without being charged |
 | should take a cash payment without a reference number, into the cash account | Cash instalment goes into cash (known bug: expected to fail) |
+
+### Handover exceptions — `10-device-exceptions.spec.ts` (6)
+
+| Test | Use case |
+|---|---|
+| should warn when no hearing aid has a serial number | Staff forget the serial numbers (known bug: expected to fail) |
+| should warn when one of two hearing aids has no serial number | Staff forget one serial number (known bug: expected to fail) |
+| should not let an invoice be cancelled once the devices are handed over | A delivered sale cannot simply be cancelled |
+| should not deliver the same invoice twice | Devices are booked out once only (known bug: expected to fail) |
+| cancelling a delivery note should end its maintenance schedule | Handover is undone: no visits stay planned (known bug: expected to fail) |
+| cancelling an extension invoice should end the extension schedule | Extension sale is undone: no visits stay planned (known bug: expected to fail) |
 
 ## Backend tests: use cases
 
