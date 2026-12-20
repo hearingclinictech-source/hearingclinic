@@ -10,7 +10,7 @@
 
 | Layer | Tests | Last result (dev, 2026-12-20) | What it really checks |
 |---|---|---|---|
-| Browser (Playwright, `hearingclinic/tests/e2e/`) | 60 | 60 pass (seven of them known bugs, expected to fail); specs 02, 07 and 09 rerun after the card warning, 03 and 10 run on their own | The real app, end to end |
+| Browser (Playwright, `hearingclinic/tests/e2e/`) | 69 | 69 pass (eight of them known bugs, expected to fail); specs 02, 07 and 09 rerun after the card warning, 03, 10 and 11 run on their own | The real app, end to end |
 | Backend (Python, `test_*.py`) | 102 | 102 pass | Real server code, unevenly |
 
 ## How to run (dev container)
@@ -31,7 +31,7 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 - The backend tests use the site's own data. ERPNext's test records cannot be built on this site.
 - CI (`.github/workflows/tests.yml`) runs only on `main` and `development`, not on `develop` or `production`.
 - The card spec (02) is slow and once timed out at login right after a rebuild.
-- Browser tests log in as Administrator, so no staff role or permission is tested.
+- Browser tests log in as Administrator, except spec 11, which tests the staff role.
 
 ## Gaps, by risk
 
@@ -52,6 +52,7 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 - Other warranty lengths, sales late in a month, a sale without a package.
 
 **Customers and other**
+- Known bug (spec 11): staff with only "Hearing Clinic User" cannot use Record Final Payment (no access to "Bank Account").
 - Name-similarity warning; two registrations at the same moment.
 - Maintenance Visit "get items from delivery note", POS Profile clearing, print formats: no test.
 
@@ -182,6 +183,20 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 | should not deliver the same invoice twice | Devices are booked out once only (known bug: expected to fail) |
 | cancelling a delivery note should end its maintenance schedule | Handover is undone: no visits stay planned (known bug: expected to fail) |
 | cancelling an extension invoice should end the extension schedule | Extension sale is undone: no visits stay planned (known bug: expected to fail) |
+
+### Permissions — `11-staff-permissions.spec.ts` (9)
+
+| Test | Use case |
+|---|---|
+| staff can register a customer, sell, deliver and get a maintenance schedule | The normal sale works with the staff role |
+| staff can sell a card and let the customer pay with it | Card sales work with the staff role |
+| staff can take a part payment | Customer pays part |
+| staff can collect the rest with "Record Final Payment" | Customer pays the rest (known bug: expected to fail) |
+| staff can extend a warranty | Warranty extension works with the staff role |
+| staff cannot change prices, payment setup or users | Staff cannot alter prices or create logins |
+| a login without a role cannot read invoices | No role, no data |
+| a login without a role cannot record a payment | No role, no payments |
+| a login without a role cannot create a warranty extension invoice | No role, no invoices |
 
 ## Backend tests: use cases
 
