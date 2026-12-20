@@ -24,3 +24,8 @@ _test_*
 test_*.db
 # Site configuration exported from staging (clinic data, keep out of the public repo)
 scripts/test_site/config.json
+
+# Local credentials, never commit (the repo is public)
+.env
+.env.local
+.tests.env
