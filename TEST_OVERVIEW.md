@@ -10,7 +10,7 @@
 
 | Layer | Tests | Last result (dev, 2026-12-20) | What it really checks |
 |---|---|---|---|
-| Browser (Playwright, `hearingclinic/tests/e2e/`) | 41 | 40 pass (one of them a known bug, expected to fail), 1 skipped | The real app, end to end |
+| Browser (Playwright, `hearingclinic/tests/e2e/`) | 54 | 54 pass (two of them known bugs, expected to fail); specs 02, 07 and 09 rerun after the card warning, 03 run on its own | The real app, end to end |
 | Backend (Python, `test_*.py`) | 102 | 102 pass | Real server code, unevenly |
 
 ## How to run (dev container)
@@ -36,13 +36,15 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 ## Gaps, by risk
 
 **Money**
-- Record Final Payment (exact, too little, too much, twice): no test.
-- Cancel a card invoice: the balance is tested in the backend, the ledger is not.
-- Partial return of a card invoice; two draft invoices on one card; part payment without a card.
+- Record Final Payment, known bug (spec 09): every payment is set up for the bank account, so cash is booked to the bank and needs a reference number.
+- Partial return of a card invoice; cancelling an invoice that has a final payment.
 - A card with status "Cancelled" but a balance.
 
 **Devices and warranty**
-- Package unfolding: no test runs the screen script and checks parts and zero prices.
+- Packages, behaviour seen on dev but not yet covered by a test (expected behaviour to be decided):
+  - A part already on the invoice stops the whole package from being added, warranty included.
+  - A second, different package is not expanded, because the packages share parts.
+  - Changing the package quantity does not change the part quantities.
 - Delivery note with a hearing aid but no serial number; cancelling a delivery note or extension.
 - Other warranty lengths, sales late in a month, a sale without a package.
 
@@ -53,8 +55,8 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 ## Next steps
 
 1. Report results to QA Studio (`sit` on dev, `rtp` on staging).
-2. Add the package unfolding test and the money cases.
-3. Cover in Playwright what the deleted Jest tests described but no test checks yet: package expansion and its buttons, the Customer screen panels (loading, empty, errors, escaping of visit notes) and POS Profile payment methods. The Jest tests are in git history before their removal.
+2. Decide the package cases, fix the known bugs, then add the device and warranty cases.
+3. Cover in Playwright what the deleted Jest tests described but no test checks yet: the Customer screen panels (loading, empty, errors, escaping of visit notes) and POS Profile payment methods. The Jest tests are in git history before their removal.
 
 ## Browser tests: use cases
 
@@ -94,14 +96,16 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 | 100 should show card as Partially Used after transaction | Customer pays with the card: balance down, Partially Used |
 | should show card as Fully Used when balance is zero | Customer uses the last of the card: Fully Used |
 
-### Invoices with packages — `03-sales-invoice-packages.spec.ts` (4)
+### Invoices with packages — `03-sales-invoice-packages.spec.ts` (6)
 
 | Test | Use case |
 |---|---|
-| should create sales invoice with customer | Start an invoice for a customer (⚠ only checks that the form shows) |
-| should add item to sales invoice | Add an item line (⚠ no item is chosen) |
-| should calculate grand total correctly | Total of a package invoice (⚠ only checks that the total field shows) |
-| should automatically unfold package items - REQUIRES SETUP | Package unfolds into its parts (skipped, not written) |
+| should add every part of a package with its quantity | Staff choose a package: all its parts appear on the invoice |
+| should charge the package price only, also after submit | Customer pays the package price; every part is 0 |
+| should not add the parts again when the package is added twice | The same package entered twice does not duplicate the parts |
+| should not add the parts again with "Expand All Bundles" | The button does not duplicate parts |
+| should set a changed part price back to 0 with "Set Component Rates to 0" | Staff correct a part price with the button |
+| should charge a pair package once, with both pieces at 0 | A pair is charged once; both pieces are 0 |
 
 ### Handing over devices — `04-delivery-note-workflow.spec.ts` (3)
 
@@ -148,6 +152,22 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 | should summarise hearing aids only | Device summary shows hearing aids only |
 | should list each device with serial number, ear and linked documents | Each device is listed with serial, ear, invoice and delivery note |
 | should show the maintenance schedule | The maintenance schedule is shown |
+
+### Payments after the first one — `09-payments.spec.ts` (11)
+
+| Test | Use case |
+|---|---|
+| should leave the rest open after a part payment | Customer pays part in cash: the rest stays open |
+| should take a further payment that does not cover the rest | Customer pays another instalment |
+| should refuse more than is owed, in the dialog and on the server | Staff cannot record more than is owed |
+| should close the invoice when the exact rest is paid | Last instalment: invoice Paid, history shows all payments |
+| should not take a payment on a paid invoice | A paid invoice cannot be paid again |
+| should take the rest of a card invoice in cash without touching the card | Card paid part, the customer settles the rest later |
+| cancelling a card invoice should give the money back to the card | Sale is cancelled: card balance and ledger are restored |
+| two drafts on one card should never spend more than the card holds | The card was used elsewhere in the meantime: warning, the difference stays open |
+| should warn and leave everything open when the card is empty by then | The card was emptied in the meantime: warning, the whole amount stays open and can be collected |
+| should not offer or accept "Value Add Card" as a final payment | A card cannot be booked as an instalment without being charged |
+| should take a cash payment without a reference number, into the cash account | Cash instalment goes into cash (known bug: expected to fail) |
 
 ## Backend tests: use cases
 
