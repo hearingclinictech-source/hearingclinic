@@ -10,7 +10,7 @@
 
 | Layer | Tests | Last result (dev, 2026-12-20) | What it really checks |
 |---|---|---|---|
-| Browser (Playwright, `hearingclinic/tests/e2e/`) | 69 | 69 pass (eight of them known bugs, expected to fail); specs 02, 07 and 09 rerun after the card warning, 03, 10 and 11 run on their own | The real app, end to end |
+| Browser (Playwright, `hearingclinic/tests/e2e/`) | 79 | 79 pass (eleven of them known bugs, expected to fail); specs 02, 07 and 09 rerun after the card warning, 03 and 10 to 12 run on their own | The real app, end to end |
 | Backend (Python, `test_*.py`) | 102 | 102 pass | Real server code, unevenly |
 
 ## How to run (dev container)
@@ -53,7 +53,8 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 
 **Customers and other**
 - Known bug (spec 11): staff with only "Hearing Clinic User" cannot use Record Final Payment (no access to "Bank Account").
-- Name-similarity warning; two registrations at the same moment.
+- Known bugs (spec 12): the same NRIC typed with and without dashes is accepted as a new customer; editing a saved customer to another one's NRIC is accepted; a customer ID can be overwritten with one already in use (one ID is used twice in the production copy).
+- Two registrations at the same moment: not tested, there is one operator.
 - Maintenance Visit "get items from delivery note", POS Profile clearing, print formats: no test.
 
 ## Next steps
@@ -197,6 +198,21 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 | a login without a role cannot read invoices | No role, no data |
 | a login without a role cannot record a payment | No role, no payments |
 | a login without a role cannot create a warranty extension invoice | No role, no invoices |
+
+### Customer duplicates and IDs — `12-customer-duplicates.spec.ts` (10)
+
+| Test | Use case |
+|---|---|
+| should register a customer without any warning when nothing is similar | A new patient is registered without a warning |
+| should warn about a similar name and still register the customer | Similar name: the operator is warned, the customer is still created |
+| should warn about the same date of birth | Same date of birth: the operator is warned |
+| should keep two customers of the same name apart | Two patients with one name get different IDs |
+| should refuse a change of gender that no longer fits the customer ID | The ID prefix cannot contradict the gender |
+| should not register a customer without a gender | No ID can be made without a gender |
+| should keep names with / ' and quotes working | Names such as "A/L" work |
+| should refuse the same NRIC typed without dashes | The same patient cannot be registered twice (known bug: expected to fail) |
+| should refuse changing a saved customer to another customer's NRIC | The NRIC check also holds on edit (known bug: expected to fail) |
+| should not let two customers have the same customer ID | Customer IDs are unique (known bug: expected to fail) |
 
 ## Backend tests: use cases
 
