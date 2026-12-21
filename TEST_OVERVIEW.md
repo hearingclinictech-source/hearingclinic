@@ -1,17 +1,17 @@
-# Test overview (2026-12-20)
+# Test overview (2026-12-21)
 
 ## Short answer
 
-- **Is the custom functionality covered?** The main sales flow is, by the browser tests. Some features have no test (see the gaps).
-- **Are edge cases covered?** Mostly not. The Value Add Card is the exception.
-- **Does a pass prove it works?** Not for every test. ⚠ marks tests that check less than their name suggests.
+- **Is the custom functionality covered?** Yes: sales, packages, cards, payments, delivery, maintenance schedules, warranty extensions, the Customer screen, POS Profiles, permissions and print formats each have browser tests, and the schedule dates have backend tests.
+- **Are edge cases covered?** The main ones, yes: missing data, cancellations, returns, duplicates and wrong input. The tests found 14 problems, listed under the gaps; they are marked as known bugs and fail until fixed.
+- **Does a pass prove it works?** Not for every test. ⚠ marks tests that check less than their name suggests (older backend tests).
 
 ## The two layers
 
-| Layer | Tests | Last result (dev, 2026-12-20) | What it really checks |
+| Layer | Tests | Last result (dev, 2026-12-21) | What it really checks |
 |---|---|---|---|
-| Browser (Playwright, `hearingclinic/tests/e2e/`) | 79 | 79 pass (eleven of them known bugs, expected to fail); specs 02, 07 and 09 rerun after the card warning, 03 and 10 to 12 run on their own | The real app, end to end |
-| Backend (Python, `test_*.py`) | 102 | 102 pass | Real server code, unevenly |
+| Browser (Playwright, `hearingclinic/tests/e2e/`) | 106 | 106 pass (14 of them known bugs, expected to fail), full run in 21 minutes | The real app, end to end |
+| Backend (Python, `test_*.py`) | 108 | 108 pass | Real server code, unevenly |
 
 ## How to run (dev container)
 
@@ -36,12 +36,12 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 ## Gaps, by risk
 
 **Money**
-- Record Final Payment, known bug (spec 09): every payment is set up for the bank account, so cash is booked to the bank and needs a reference number.
-- Partial return of a card invoice; cancelling an invoice that has a final payment.
-- A card with status "Cancelled" but a balance.
+- Known bugs: Record Final Payment books every payment to the bank account, so cash is booked to the bank and needs a reference number (spec 09); a card with status "Cancelled" can still pay an invoice when set behind the screen's back (spec 16).
+- By design as coded, to be confirmed: a partial return of a card invoice is refused, only a full return is accepted (spec 16).
+- Cancelling an invoice that had a final payment leaves the money as unallocated credit on the customer (spec 16): staff have to refund or reallocate it.
 
 **Devices and warranty**
-- Packages, behaviour seen on dev but not yet covered by a test (expected behaviour to be decided):
+- Packages, behaviour seen on dev (the user has an issue for it; expected behaviour to be decided):
   - A part already on the invoice stops the whole package from being added, warranty included.
   - A second, different package is not expanded, because the packages share parts.
   - Changing the package quantity does not change the part quantities.
@@ -49,19 +49,19 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
   - A delivery note without serial numbers, or with only one of two, is submitted without a warning; the device is missing from the maintenance schedule.
   - A second delivery note for the same invoice is accepted.
   - Cancelling a delivery note or an extension invoice leaves its maintenance schedule active.
-- Other warranty lengths, sales late in a month, a sale without a package.
+- A visit created with "Get Items From > Delivery Note" does not carry the device serial numbers.
 
 **Customers and other**
 - Known bug (spec 11): staff with only "Hearing Clinic User" cannot use Record Final Payment (no access to "Bank Account").
 - Known bugs (spec 12): the same NRIC typed with and without dashes is accepted as a new customer; editing a saved customer to another one's NRIC is accepted; a customer ID can be overwritten with one already in use (one ID is used twice in the production copy).
+- Known bugs (specs 13, 15): the device list on the Customer screen shows a serial number containing markup as HTML; a return invoice shows a POS Profile although the script is meant to clear it (the refund itself is right).
 - Two registrations at the same moment: not tested, there is one operator.
-- Maintenance Visit "get items from delivery note", POS Profile clearing, print formats: no test.
 
 ## Next steps
 
 1. Report results to QA Studio (`sit` on dev, `rtp` on staging).
-2. Decide the package cases, fix the known bugs, then add the device and warranty cases.
-3. Cover in Playwright what the deleted Jest tests described but no test checks yet: the Customer screen panels (loading, empty, errors, escaping of visit notes) and POS Profile payment methods. The Jest tests are in git history before their removal.
+2. Decide the package cases and fix the known bugs; each fix removes a `test.fail()` line.
+3. Nothing on the original test list is left open. What the deleted Jest tests described is now covered by specs 03, 13 and 15.
 
 ## Browser tests: use cases
 
@@ -214,6 +214,54 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 | should refuse changing a saved customer to another customer's NRIC | The NRIC check also holds on edit (known bug: expected to fail) |
 | should not let two customers have the same customer ID | Customer IDs are unique (known bug: expected to fail) |
 
+### Customer form panels — `13-customer-panels.spec.ts` (8)
+
+| Test | Use case |
+|---|---|
+| a new customer shows empty panels, not errors | A customer with no history shows "nothing found" messages |
+| the customer ID is coloured by gender | Female IDs pink, male IDs blue |
+| "Create Sales" opens a new invoice for this customer | Staff start a sale from the customer |
+| the customer badge says "not purchased" until a hearing aid is sold | Badge shows whether the customer bought a hearing aid |
+| visit notes with markup are shown as text | A note with HTML or script is displayed, not executed |
+| a returned sale is no longer listed as the customer's device | A returned sale disappears from the device list |
+| a device that was invoiced but not delivered yet is listed without serial number | Ordered devices are listed before delivery |
+| a serial number containing markup should be shown as text | Special characters in a serial number (known bug: expected to fail) |
+
+### Maintenance Visit — `14-maintenance-visit.spec.ts` (3)
+
+| Test | Use case |
+|---|---|
+| should offer Delivery Note as the only source | Staff fill a visit from the delivery note only |
+| should offer only this customer's submitted delivery notes | Only this customer's notes can be picked |
+| should copy the items of the delivery note into the visit | Warranty and both devices appear on the visit |
+
+### POS Profile — `15-pos-profile.spec.ts` (10)
+
+| Test | Use case |
+|---|---|
+| a new invoice has no POS Profile chosen for the user | Staff must choose how the customer pays |
+| choosing "Cash" / "Credit Card" / "DuitNow QR" / "Bank Transfer" sets the payment method with its account (4 tests) | Each profile fills in its payment method and account |
+| changing the POS Profile replaces the payment methods | Staff correct the way of payment |
+| each payment method is booked to the account set up for it | Cash goes to the cash account |
+| a return of a "Cash" / "Credit Card" sale is refunded by the same method, from the same account (2 tests) | Refunds go back the way the money came |
+| a return invoice should have no POS Profile and it cannot be chosen | A return shows no stray profile (known bug: expected to fail) |
+
+### Money edge cases — `16-money-edge-cases.spec.ts` (4)
+
+| Test | Use case |
+|---|---|
+| a partial return of a card invoice is refused | Only a full return of a card sale is accepted |
+| cancelling an invoice that had a final payment leaves the payment as credit | The customer's money is not lost when a sale is cancelled |
+| a card that was cancelled cannot pay an invoice | A cancelled card is worthless (known bug: expected to fail) |
+| the printed invoice shows what was paid and what is still open | Print formats show paid and outstanding amounts |
+
+### Sale without a package — `17-sale-without-package.spec.ts` (2)
+
+| Test | Use case |
+|---|---|
+| a 12-month warranty plans visits at 1, 4, 6, 12 months | Warranty item sold on its own: shortest warranty |
+| a 48-month warranty plans visits at 1, 4, 6, 12, 18 … 48 months | Warranty item sold on its own: longest warranty |
+
 ## Backend tests: use cases
 
 ### Customer ID — `test_customer_id.py` (17)
@@ -362,3 +410,14 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 | `test_disabled_bundles_are_not_used` | A disabled package is ignored (⚠ checks test data or ERPNext, not the clinic's code) |
 | `test_bundle_with_multiple_quantities` | A package can hold several of one part (⚠ checks test data or ERPNext, not the clinic's code) |
 | `test_item_standard_rates_are_preserved` | Component list prices stay on the item (⚠ checks test data or ERPNext, not the clinic's code) |
+
+### Visit dates of maintenance schedules — `test_visit_dates.py` (6)
+
+| Test | Use case |
+|---|---|
+| `test_visit_months_for_each_warranty_length` | A sold hearing aid gets visits at 1, 4, 6, 12 … months for 12, 15, 18, 24, 36 and 48 months of warranty |
+| `test_every_visit_gets_a_date_in_order_and_the_last_is_at_warranty_end` | All visits are dated, in order, the last one at warranty end, for six start dates including month ends |
+| `test_a_sale_at_the_end_of_a_month_stays_in_the_right_month` | A sale on 31 January has its first visit on 28 February |
+| `test_the_number_of_visits_matches_the_dates_that_are_set` | No visit is left without a date or lost |
+| `test_visit_months_for_each_extension_length` | A warranty extension gets visits every 6 months, and at the end |
+| `test_every_visit_gets_a_date_in_order_and_the_last_is_at_the_end` | All extension visits are dated, in order, for six start dates |
