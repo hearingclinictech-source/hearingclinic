@@ -17,86 +17,132 @@ function set_component_rate_to_zero(frm, child_doctype, child_name, item_code, i
     return Promise.resolve();
 }
 
+// ---------------------------------------------------------------------------
+// How a package is unfolded
+//   - The parts are put directly below the package row, in the order of the
+//     Product Bundle. Their position is what tells us which parts belong to
+//     which package, so nothing extra is stored on the invoice.
+//   - Every package row gets its own parts, also when the same part is already
+//     on the invoice (a part sold separately keeps its price) or another
+//     package contains it too.
+//   - Part quantity = quantity in the bundle x quantity of the package row.
+//     Changing the package quantity changes its parts.
+//   - A package row that already has its parts below it is left alone, so
+//     choosing the item twice or "Expand All Bundles" never adds them twice.
+// ---------------------------------------------------------------------------
+
+// Product Bundle per item code; null = not a package
+const bundle_cache = {};
+// Rows being unfolded right now (the item_code event can fire twice)
+const unfolding = {};
+
+function get_bundle(item_code) {
+    if (item_code in bundle_cache) return Promise.resolve(bundle_cache[item_code]);
+    return frappe.call({
+        method: 'frappe.client.get_list',
+        args: {
+            doctype: 'Product Bundle',
+            filters: { new_item_code: item_code, disabled: 0 },
+            fields: ['name'],
+            limit: 1
+        }
+    }).then((r) => {
+        if (!r.message || !r.message.length) return null;
+        return frappe.call({
+            method: 'frappe.client.get',
+            args: { doctype: 'Product Bundle', name: r.message[0].name }
+        }).then((full) => full.message || null);
+    }).then((bundle) => {
+        if (bundle && (!bundle.items || !bundle.items.length)) bundle = null;
+        bundle_cache[item_code] = bundle;
+        return bundle;
+    });
+}
+
+// True when the rows right below the package row are its parts, in order
+function parts_follow(frm, package_row, bundle) {
+    let at = frm.doc.items.indexOf(package_row);
+    if (at < 0) return false;
+    return bundle.items.every((part, i) => {
+        let row = frm.doc.items[at + 1 + i];
+        return row && row.item_code === part.item_code;
+    });
+}
+
+function package_qty(package_row) {
+    let qty = flt(package_row.qty);
+    return qty > 0 ? qty : 1;
+}
+
 frappe.ui.form.on('Sales Invoice Item', {
     item_code: function(frm, cdt, cdn) {
         let row = locals[cdt][cdn];
-        
-        if (!row.item_code) return;
-        
-        // Check if this item has a Product Bundle
-        frappe.call({
-            method: 'frappe.client.get_list',
-            args: {
-                doctype: 'Product Bundle',
-                filters: {
-                    'new_item_code': row.item_code,
-                    'disabled': 0
-                },
-                fields: ['name', 'new_item_code'],
-                limit: 1
-            },
-            callback: function(r) {
-                if (r.message && r.message.length > 0) {
-                    let bundle_name = r.message[0].name;
-                    
-                    // Fetch the full Product Bundle with items
-                    frappe.call({
-                        method: 'frappe.client.get',
-                        args: {
-                            doctype: 'Product Bundle',
-                            name: bundle_name
-                        },
-                        callback: function(bundle_response) {
-                            if (bundle_response.message) {
-                                let bundle = bundle_response.message;
-                                
-                                // Check if components already added (prevent duplicates)
-                                let existing_items = frm.doc.items.map(item => item.item_code);
-                                let components_exist = bundle.items.some(comp => 
-                                    existing_items.includes(comp.item_code)
-                                );
-                                
-                                if (!components_exist && bundle.items && bundle.items.length > 0) {
-                                    // Add all components from the bundle
-                                    add_bundle_components(frm, bundle);
-                                }
-                            }
-                        }
-                    });
-                }
-            }
+        if (!row.item_code || frm.doc.docstatus !== 0) return;
+
+        get_bundle(row.item_code).then((bundle) => {
+            if (!bundle || unfolding[row.name]) return;
+            if (parts_follow(frm, row, bundle)) return;
+            return add_bundle_components(frm, bundle, row);
         });
+    },
+
+    qty: function(frm, cdt, cdn) {
+        let row = locals[cdt][cdn];
+        if (!row.item_code || frm.doc.docstatus !== 0 || unfolding[row.name]) return;
+        // Only rows already known as packages are looked at, so ordinary rows cost nothing
+        if (bundle_cache[row.item_code] === undefined) return;
+        let bundle = bundle_cache[row.item_code];
+        if (!bundle || !parts_follow(frm, row, bundle)) return;
+
+        rescale_parts(frm, row, bundle);
     }
 });
 
-// Reusable function to add bundle components
-function add_bundle_components(frm, bundle) {
-    let item_promises = [];
-    
-    bundle.items.forEach(component => {
-        let child = frm.add_child('items');
-        
+// Part quantity = bundle quantity x package quantity
+function rescale_parts(frm, package_row, bundle) {
+    let at = frm.doc.items.indexOf(package_row);
+    bundle.items.forEach((part, i) => {
+        let child = frm.doc.items[at + 1 + i];
+        let wanted = flt(part.qty) * package_qty(package_row);
+        if (child && flt(child.qty) !== wanted) {
+            frappe.model.set_value(child.doctype, child.name, 'qty', wanted);
+        }
+    });
+}
+
+// Put the parts of a package right below its row
+function add_bundle_components(frm, bundle, package_row) {
+    unfolding[package_row.name] = true;
+    let qty = package_qty(package_row);
+
+    // Make the rows first and put them in place, then fill them in
+    let children = bundle.items.map(() => frm.add_child('items'));
+    let rows = frm.doc.items.filter((r) => !children.includes(r));
+    rows.splice(rows.indexOf(package_row) + 1, 0, ...children);
+    rows.forEach((r, i) => { r.idx = i + 1; });
+    frm.doc.items = rows;
+    frm.refresh_field('items');
+
+    let item_promises = bundle.items.map((component, i) => {
+        let child = children[i];
+
         // We need to fetch the item details first to get the item_group
-        let p = frappe.db.get_value('Item', component.item_code, ['item_group'])
+        return frappe.db.get_value('Item', component.item_code, ['item_group'])
             .then((r) => {
                 let item_group = r.message.item_group;
-                
-                // Now set the item_code
+
                 return frappe.model.set_value(child.doctype, child.name, 'item_code', component.item_code)
                     .then(() => {
-                        // Set quantity
-                        return frappe.model.set_value(child.doctype, child.name, 'qty', component.qty);
+                        return frappe.model.set_value(child.doctype, child.name, 'qty', flt(component.qty) * qty);
                     })
                     .then(() => {
-                        // Wait for ERPNext to set the rate from price list
-                        // We'll poll until the rate is no longer undefined/null
+                        // Wait for ERPNext to set the rate from the price list
+                        // (poll until the rate is set, at most ~2 seconds)
                         return new Promise((resolve) => {
                             let checkCount = 0;
                             let checkInterval = setInterval(() => {
                                 let updated_child = locals[child.doctype][child.name];
                                 checkCount++;
-                                
-                                // If rate has been set by ERPNext, or we've waited too long (20 checks = ~2 seconds)
                                 if (updated_child.rate !== undefined && updated_child.rate !== null || checkCount > 20) {
                                     clearInterval(checkInterval);
                                     resolve();
@@ -106,25 +152,25 @@ function add_bundle_components(frm, bundle) {
                     })
                     .then(() => {
                         // NOW set rate to 0 for components (not Packages, not -PAIR items)
-                        // This happens AFTER ERPNext has definitely set the price
                         if (should_set_rate_to_zero(component.item_code, item_group)) {
                             return frappe.model.set_value(child.doctype, child.name, 'rate', 0);
                         }
                     });
             });
-        
-        item_promises.push(p);
     });
-    
-    // Refresh after all items are loaded
-    Promise.all(item_promises).then(() => {
+
+    return Promise.all(item_promises).then(() => {
+        delete unfolding[package_row.name];
+        // the quantity may have been changed while the parts were being added
+        if (parts_follow(frm, package_row, bundle)) rescale_parts(frm, package_row, bundle);
         frm.refresh_field('items');
-        
-        // Show success message
         frappe.show_alert({
             message: __('Package components added: {0}. Component rates set to 0.', [bundle.new_item_code]),
             indicator: 'green'
         }, 5);
+    }, (error) => {
+        delete unfolding[package_row.name];
+        throw error;
     });
 }
 
@@ -195,100 +241,36 @@ function set_package_items_to_zero(frm) {
 }
 
 function expand_all_bundles(frm) {
-    if (!frm.doc.items || frm.doc.items.length === 0) {
+    let package_rows = (frm.doc.items || []).filter((item) => item.item_code);
+    if (!package_rows.length) {
         frappe.show_alert({
             message: __('No items in the invoice'),
             indicator: 'orange'
         }, 3);
         return;
     }
-    
-    let bundle_count = 0;
-    let processed = 0;
-    let bundles_to_expand = [];
-    
-    // First, identify all bundles
-    let check_promises = [];
-    
-    frm.doc.items.forEach((item, idx) => {
-        if (!item.item_code) return;
-        
-        let check_promise = frappe.call({
-            method: 'frappe.client.get_list',
-            args: {
-                doctype: 'Product Bundle',
-                filters: {
-                    'new_item_code': item.item_code,
-                    'disabled': 0
-                },
-                fields: ['name'],
-                limit: 1
-            }
-        }).then((r) => {
-            if (r.message && r.message.length > 0) {
-                let next_item = frm.doc.items[idx + 1];
-                bundles_to_expand.push({
-                    name: r.message[0].name,
-                    already_expanded: next_item ? true : false,
-                    idx: idx
-                });
-            }
+
+    let found = 0;
+    let expanded = 0;
+
+    // One package at a time: every unfolding moves the rows below it
+    let chain = package_rows.reduce((previous, row) => previous.then(() => {
+        return get_bundle(row.item_code).then((bundle) => {
+            if (!bundle) return;
+            found++;
+            if (parts_follow(frm, row, bundle)) return;
+            expanded++;
+            return add_bundle_components(frm, bundle, row);
         });
-        
-        check_promises.push(check_promise);
-    });
-    
-    // After checking all items, expand the bundles
-    Promise.all(check_promises).then(() => {
-        if (bundles_to_expand.length === 0) {
-            frappe.show_alert({
-                message: __('No bundles found to expand'),
-                indicator: 'blue'
-            }, 3);
-            return;
+    }), Promise.resolve());
+
+    chain.then(() => {
+        if (!found) {
+            frappe.show_alert({ message: __('No bundles found to expand'), indicator: 'blue' }, 3);
+        } else if (expanded) {
+            frappe.show_alert({ message: __('Expanded {0} bundle(s)', [expanded]), indicator: 'green' }, 5);
+        } else {
+            frappe.show_alert({ message: __('All bundles already expanded'), indicator: 'blue' }, 3);
         }
-        
-        let expand_promises = [];
-        
-        bundles_to_expand.forEach((bundle_info) => {
-            let expand_promise = frappe.call({
-                method: 'frappe.client.get',
-                args: {
-                    doctype: 'Product Bundle',
-                    name: bundle_info.name
-                }
-            }).then((bundle_response) => {
-                if (bundle_response.message) {
-                    let bundle = bundle_response.message;
-                    
-                    // Check if not already expanded by looking at the next item
-                    let next_item = frm.doc.items[bundle_info.idx + 1];
-                    let is_expanded = next_item && bundle.items.some(comp => 
-                        comp.item_code === next_item.item_code
-                    );
-                    
-                    if (!is_expanded) {
-                        add_bundle_components(frm, bundle);
-                        bundle_count++;
-                    }
-                }
-            });
-            
-            expand_promises.push(expand_promise);
-        });
-        
-        Promise.all(expand_promises).then(() => {
-            if (bundle_count > 0) {
-                frappe.show_alert({
-                    message: __('Expanded {0} bundle(s)', [bundle_count]),
-                    indicator: 'green'
-                }, 5);
-            } else {
-                frappe.show_alert({
-                    message: __('All bundles already expanded'),
-                    indicator: 'blue'
-                }, 3);
-            }
-        });
     });
 }

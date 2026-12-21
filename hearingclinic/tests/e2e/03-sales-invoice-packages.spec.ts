@@ -85,16 +85,97 @@ test.describe('Sales Invoice packages', () => {
     await expectPackagePricing(invoice, flow.ITEMS.package);
   });
 
-  test('should not add the parts again when the package is added twice', async () => {
-    const parts = await startWith(flow.ITEMS.package);
-    await page.evaluate(async (item) => {
+  /** Add one more row with the given item, the way a user does. */
+  const addRow = (item: string) =>
+    page.evaluate(async (item) => {
       const w = window as any;
       const row = w.cur_frm.add_child('items');
       await w.frappe.model.set_value(row.doctype, row.name, 'item_code', item);
+    }, item);
+
+  test('should not add the parts again when the same package row is chosen again', async () => {
+    const parts = await startWith(flow.ITEMS.package);
+    await page.evaluate(async (item) => {
+      const w = window as any;
+      const row = w.cur_frm.doc.items.find((i: any) => i.item_code === item);
+      await w.cur_frm.script_manager.trigger('item_code', row.doctype, row.name);
     }, flow.ITEMS.package);
+    await page.waitForTimeout(3000);
+    expect(lines(await saved())).toEqual([`${flow.ITEMS.package} x1`, ...parts]);
+  });
+
+  test('should give a second row of the same package its own parts', async () => {
+    const parts = await startWith(flow.ITEMS.package);
+    await addRow(flow.ITEMS.package);
+    await settle(2 * (1 + parts.length));
+    const invoice = await saved();
+    expect(lines(invoice)).toEqual([
+      `${flow.ITEMS.package} x1`, ...parts, `${flow.ITEMS.package} x1`, ...parts,
+    ]);
+    expect(invoice.grand_total).toBe(2 * (await priceOf(flow.ITEMS.package)));
+  });
+
+  test('should unfold a package although one of its parts is already on the invoice', async () => {
+    // ACC-0001 is a part of PACK-BRONZE (x2). Sold separately first, it keeps its own price.
+    const parts = await partsOf(flow.ITEMS.package);
+    await flow.createInvoice(page, frappe, customer, [{ item_code: 'ACC-0001' }]);
+    await addRow(flow.ITEMS.package);
     await settle(2 + parts.length);
     const invoice = await saved();
-    expect(invoice.items).toHaveLength(2 + parts.length);
+    expect(lines(invoice)).toEqual(['ACC-0001 x1', `${flow.ITEMS.package} x1`, ...parts]);
+    expect(invoice.items[0].rate).toBe(await priceOf('ACC-0001'));
+    expect(invoice.grand_total).toBe((await priceOf('ACC-0001')) + (await priceOf(flow.ITEMS.package)));
+  });
+
+  test('should unfold a second, different package that shares parts with the first', async () => {
+    const silver = 'PACK-SILVER'; // shares ACC-0006 and ACC-0001 with PACK-BRONZE
+    const bronze = await startWith(flow.ITEMS.package);
+    const silverParts = await partsOf(silver);
+    await addRow(silver);
+    await settle(2 + bronze.length + silverParts.length);
+    const invoice = await saved();
+    expect(lines(invoice)).toEqual([`${flow.ITEMS.package} x1`, ...bronze, `${silver} x1`, ...silverParts]);
+    expect(invoice.grand_total).toBe((await priceOf(flow.ITEMS.package)) + (await priceOf(silver)));
+  });
+
+  test('should multiply the parts by the package quantity, also when it is changed later', async () => {
+    const parts = await startWith(flow.ITEMS.package);
+    const double = (list: string[]) => list.map((p) => {
+      const [code, qty] = p.split(' x');
+      return `${code} x${Number(qty) * 2}`;
+    });
+    await page.evaluate(async (item) => {
+      const w = window as any;
+      const row = w.cur_frm.doc.items.find((i: any) => i.item_code === item);
+      await w.frappe.model.set_value(row.doctype, row.name, 'qty', 2);
+    }, flow.ITEMS.package);
+    await page.waitForTimeout(2500);
+    const invoice = await saved();
+    expect(lines(invoice)).toEqual([`${flow.ITEMS.package} x2`, ...double(parts)]);
+    expect(invoice.grand_total).toBe(2 * (await priceOf(flow.ITEMS.package)));
+
+    // and back
+    await page.evaluate(async (item) => {
+      const w = window as any;
+      const row = w.cur_frm.doc.items.find((i: any) => i.item_code === item);
+      await w.frappe.model.set_value(row.doctype, row.name, 'qty', 1);
+    }, flow.ITEMS.package);
+    await page.waitForTimeout(2500);
+    await page.evaluate(() => (window as any).cur_frm.save());
+    const again = await flow.getDoc(page, 'Sales Invoice', await flow.docName(page));
+    expect(lines(again)).toEqual([`${flow.ITEMS.package} x1`, ...parts]);
+  });
+
+  test('should expand a package that was typed in with a quantity of 2', async () => {
+    const parts = await partsOf(flow.ITEMS.package);
+    await flow.createInvoice(page, frappe, customer, [{ item_code: flow.ITEMS.package, qty: 2 }]);
+    await settle(1 + parts.length);
+    await page.waitForTimeout(3000);
+    const invoice = await saved();
+    expect(invoice.items[0].qty).toBe(2);
+    expect(invoice.items.slice(1).map((i: any) => i.qty)).toEqual(
+      parts.map((p) => Number(p.split(' x')[1]) * 2),
+    );
   });
 
   test('should not add the parts again with "Expand All Bundles"', async () => {
