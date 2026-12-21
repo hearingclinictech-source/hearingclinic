@@ -1,0 +1,108 @@
+"""
+Rules for Delivery Notes:
+- a note cannot be submitted while a hearing aid has no serial number
+- an invoice item cannot be delivered more than once
+- cancelling a note also cancels the maintenance schedule it created
+"""
+import re
+
+import frappe
+from frappe import _
+from frappe.utils import flt
+
+HEARING_AIDS = "Hearing Aids"
+
+
+def _serials(value):
+    """Serial numbers in one cell: separated by new line, comma, semicolon or |."""
+    return [s.strip() for s in re.split(r"[\n,;|]+", value or "") if s.strip()]
+
+
+def _item_group(item_code):
+    return frappe.get_cached_value("Item", item_code, "item_group")
+
+
+def validate(doc, method=None):
+    """A saved note may not deliver more of an invoice item than was invoiced."""
+    check_not_delivered_before(doc)
+
+
+def before_submit(doc, method=None):
+    check_serial_numbers(doc)
+    check_not_delivered_before(doc)
+
+
+def check_serial_numbers(doc):
+    """Block the submission when a hearing aid has no serial number (or too few for its quantity)."""
+    problems = []
+    for row in doc.items:
+        if not row.item_code or _item_group(row.item_code) != HEARING_AIDS:
+            continue
+        given = len(_serials(row.get("custom_device_serial_number")))
+        wanted = max(int(flt(row.qty)), 1)
+        if given == 0:
+            problems.append(_("Row {0}: {1} has no serial number").format(row.idx, row.item_code))
+        elif given < wanted:
+            problems.append(
+                _("Row {0}: {1} has {2} serial number(s) for {3} devices").format(row.idx, row.item_code, given, wanted)
+            )
+    if problems:
+        frappe.throw(
+            _("Serial number missing. Enter the serial number of every hearing aid before submitting:")
+            + "<br>" + "<br>".join(problems),
+            title=_("Serial Numbers Required"),
+        )
+
+
+def check_not_delivered_before(doc):
+    """Quantity of an invoice item on all other notes (not cancelled) plus this one must not exceed the invoice."""
+    for row in doc.items:
+        if not row.get("against_sales_invoice") or not row.get("si_detail"):
+            continue
+        invoiced = frappe.db.get_value("Sales Invoice Item", row.si_detail, "qty")
+        if invoiced is None:
+            continue
+        others = frappe.db.sql(
+            """
+            select coalesce(sum(dni.qty), 0)
+            from `tabDelivery Note Item` dni
+            join `tabDelivery Note` dn on dn.name = dni.parent
+            where dni.si_detail = %s and dn.docstatus < 2 and dn.name != %s
+            """,
+            (row.si_detail, doc.name or ""),
+        )[0][0]
+        if flt(others) + flt(row.qty) > flt(invoiced):
+            frappe.throw(
+                _("Row {0}: {1} on invoice {2} has already been delivered (invoiced {3}, on other delivery notes {4}).").format(
+                    row.idx, row.item_code, row.against_sales_invoice, flt(invoiced), flt(others)
+                ),
+                title=_("Already Delivered"),
+            )
+
+
+def on_cancel(doc, method=None):
+    """End the maintenance schedule that was made when this note was submitted."""
+    serials = [s.strip() for row in doc.items
+               if row.item_code and _item_group(row.item_code) == HEARING_AIDS
+               for s in [row.get("custom_device_serial_number")] if s and s.strip()]
+    if not serials:
+        return
+    schedules = frappe.get_all(
+        "Maintenance Schedule",
+        filters={
+            "customer": doc.customer,
+            "custom_device_serial_number": " | ".join(serials),
+            "transaction_date": doc.posting_date,
+            "docstatus": 1,
+        },
+        pluck="name",
+    )
+    for name in schedules:
+        try:
+            frappe.get_doc("Maintenance Schedule", name).cancel()
+        except frappe.LinkExistsError:
+            frappe.throw(
+                _("Delivery Note cannot be cancelled: its Maintenance Schedule {0} already has visits recorded. "
+                  "Cancel those visits first.").format(name),
+                title=_("Maintenance Visits Exist"),
+            )

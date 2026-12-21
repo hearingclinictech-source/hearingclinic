@@ -160,6 +160,9 @@ def create_warranty_sales_invoice(customer, warranty_item, serial_numbers, start
     si.insert(ignore_permissions=True)
     
     if not create_draft:
+        # A POS invoice needs a payment row; this one is invoiced, to be paid afterwards
+        si.is_pos = 0
+        si.save(ignore_permissions=True)
         si.submit()
         frappe.log_error(f"Sales Invoice created and submitted: {si.name}", "Extension SI Creation")
     else:

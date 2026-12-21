@@ -42,7 +42,10 @@ doc_events = {
         "after_insert": "hearingclinic.hearingclinic.doc_events.customer_primary_contacts.after_insert",
     },
     "Delivery Note": {
-        "on_submit": "hearingclinic.hearingclinic.doc_events.create_maintenance_schedule.create_hearing_aid_maintenance_schedule"
+        "validate": "hearingclinic.hearingclinic.doc_events.delivery_note_checks.validate",
+        "before_submit": "hearingclinic.hearingclinic.doc_events.delivery_note_checks.before_submit",
+        "on_submit": "hearingclinic.hearingclinic.doc_events.create_maintenance_schedule.create_hearing_aid_maintenance_schedule",
+        "on_cancel": "hearingclinic.hearingclinic.doc_events.delivery_note_checks.on_cancel",
     },
     "Sales Invoice": {
         "onload": "hearingclinic.hearingclinic.doc_events.clear_default_pos_profile.onload",
@@ -54,7 +57,10 @@ doc_events = {
             "hearingclinic.hearingclinic.doc_events.create_warranty_extension.create_maintenance_schedule_from_sales_invoice",
             "hearingclinic.hearingclinic.doc_events.handle_vac_sales_invoice.on_submit",
         ],
-        "on_cancel": "hearingclinic.hearingclinic.doc_events.handle_vac_sales_invoice.on_cancel",
+        "on_cancel": [
+            "hearingclinic.hearingclinic.doc_events.handle_vac_sales_invoice.on_cancel",
+            "hearingclinic.hearingclinic.doc_events.create_warranty_extension.cancel_extension_schedules",
+        ],
     },
 }
 

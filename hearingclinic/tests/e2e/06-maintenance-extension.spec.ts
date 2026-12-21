@@ -82,9 +82,6 @@ test.describe('Warranty Extension', () => {
   });
 
   test('should also work with "Create Sales Invoice as Draft" unticked', async () => {
-    // Known bug: the invoice is POS with no payment row, so submitting it on the server is refused.
-    // Remove this line once that is fixed.
-    test.fail();
     const result = await page.evaluate(async (args) => {
       const r = await (window as any).frappe.call(
         'hearingclinic.hearingclinic.api.warranty_extension.create_extension_sales_invoice', args,

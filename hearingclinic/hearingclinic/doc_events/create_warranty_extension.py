@@ -259,3 +259,30 @@ def set_extension_visit_dates(maintenance_schedule, start_date, warranty_months)
         frappe.log_error(f"Added final extension visit at month {warranty_months}", "Extension Visit Dates Set")
     
     frappe.log_error(f"Set {schedule_index} extension visit dates", "Extension Visit Dates Set")
+
+
+def cancel_extension_schedules(doc, method=None):
+    """Cancelling an extension invoice also cancels the extension schedule it created."""
+    for item in doc.items:
+        serials = item.get("custom_warranty_serial_number")
+        if not serials or frappe.get_cached_value("Item", item.item_code, "item_group") != "Warranty Extension":
+            continue
+        start_date = item.get("custom_extension_start_date") or doc.posting_date
+        names = frappe.db.sql_list(
+            """
+            select ms.name from `tabMaintenance Schedule` ms
+            join `tabMaintenance Schedule Item` msi on msi.parent = ms.name
+            where ms.docstatus = 1 and ms.customer = %s and ms.custom_device_serial_number = %s
+              and ms.transaction_date = %s and msi.item_code = %s
+            """,
+            (doc.customer, serials, start_date, item.item_code),
+        )
+        for name in names:
+            try:
+                frappe.get_doc("Maintenance Schedule", name).cancel()
+            except frappe.LinkExistsError:
+                frappe.throw(
+                    _("The invoice cannot be cancelled: its extension schedule {0} already has visits recorded. "
+                      "Cancel those visits first.").format(name),
+                    title=_("Maintenance Visits Exist"),
+                )

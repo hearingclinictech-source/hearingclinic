@@ -50,28 +50,51 @@ test.describe('Device handover exceptions', () => {
     await page.evaluate(() => (window as any).frappe.hide_msgprint(true));
   };
 
-  /** Submit and return everything the user was told. */
+  /** Try to submit; return the refusal the user is shown, or what they were told after it went through. */
   const submitAndRead = async (page: Page) => {
-    await flow.saveAndSubmit(page);
-    await page.waitForTimeout(1500);
-    return (await page.locator('.modal-dialog:visible .modal-body, .desk-alert:visible').allInnerTexts()).join('\n');
+    const refusal = await page.evaluate(async () => {
+      const w = window as any;
+      const frm = w.cur_frm;
+      const said: string[] = [];
+      const original = w.frappe.msgprint;
+      w.frappe.msgprint = (m: any, ...rest: any[]) => {
+        said.push(typeof m === 'string' ? m : `${m?.title || ''} ${m?.message || ''}`);
+        return original.call(w.frappe, m, ...rest);
+      };
+      try {
+        if (frm.is_dirty()) await frm.save();
+        await frm.save('Submit');
+      } catch (e) {
+        await new Promise((done) => setTimeout(done, 500));
+        return said.join('\n') || String(e);
+      } finally {
+        w.frappe.msgprint = original;
+      }
+      return said.join('\n');
+    });
+    await page.waitForTimeout(1000);
+    const shown = (await page.locator('.modal-dialog:visible .modal-body, .desk-alert:visible').allInnerTexts()).join('\n');
+    return `${refusal}\n${shown}`;
   };
 
-  const WARNING = /serial numbers? (is |are )?(missing|found)|without a serial number/i;
+  const WARNING = /serial number missing/i;
 
-  test('should warn when no hearing aid has a serial number', async ({ page }) => {
-    // Known bug: the note is submitted, no schedule is made and nothing says so.
-    // Remove this line once fixed.
-    test.fail();
+  test('should refuse to submit when no hearing aid has a serial number', async ({ page }) => {
     await openDelivery(page, []);
     expect(await submitAndRead(page)).toMatch(WARNING);
+    expect(await page.evaluate(() => (window as any).cur_frm.doc.docstatus)).toBe(0);
   });
 
-  test('should warn when one of two hearing aids has no serial number', async ({ page }) => {
-    // Known bug: the schedule silently covers one device only. Remove this line once fixed.
-    test.fail();
+  test('should refuse to submit when one of two hearing aids has no serial number', async ({ page }) => {
     await openDelivery(page, [serials[0], '']);
     expect(await submitAndRead(page)).toMatch(WARNING);
+    expect(await page.evaluate(() => (window as any).cur_frm.doc.docstatus)).toBe(0);
+  });
+
+  test('should submit once every hearing aid has a serial number', async ({ page }) => {
+    await openDelivery(page, serials);
+    await flow.saveAndSubmit(page);
+    expect(await activeSchedules(page)).toHaveLength(1);
   });
 
   test('should not let an invoice be cancelled once the devices are handed over', async ({ page }) => {
@@ -80,26 +103,46 @@ test.describe('Device handover exceptions', () => {
   });
 
   test('should not deliver the same invoice twice', async ({ page }) => {
-    // Known bug: a second note with all the items again is accepted. Remove this line once fixed.
-    test.fail();
     const { invoice } = await flow.sellAndDeliver(page, frappe, customer, serials);
-    await flow.makeDeliveryNote(page, invoice);
-    await flow.addSerialNumbers(page, serials);
-    const accepted = await page.evaluate(async () => {
+    const refusal = await page.evaluate(async (invoice) => {
       try {
-        await (window as any).cur_frm.save('Submit');
-      } catch (e) {
-        return false;
+        await (window as any).frappe.call(
+          'hearingclinic.hearingclinic.api.delivery_note.create_delivery_note_from_invoice', { sales_invoice_name: invoice });
+        return null;
+      } catch (e: any) {
+        (window as any).frappe.hide_msgprint(true);
+        return String(e?.responseText || e);
       }
-      return (window as any).cur_frm.doc.docstatus === 1;
-    });
-    expect(accepted, 'a second delivery note for the same invoice was submitted').toBe(false);
+    }, invoice);
+    expect(refusal, 'a second delivery note was created').toContain('already been delivered');
     expect(await activeSchedules(page)).toHaveLength(1);
   });
 
+  test('should refuse a second delivery note made by hand for the same invoice', async ({ page }) => {
+    const { invoice } = await flow.sellAndDeliver(page, frappe, customer, serials);
+    const refusal = await page.evaluate(async ({ invoice, hearingAid }) => {
+      const w = window as any;
+      try {
+        const inv = (await w.frappe.call('frappe.client.get', { doctype: 'Sales Invoice', name: invoice })).message;
+        const hearingAids = inv.items.filter((row: any) => row.item_code === hearingAid);
+        const made = {
+          doctype: 'Delivery Note', customer: inv.customer, company: inv.company,
+          items: hearingAids.map((row: any, i: number) => ({
+            doctype: 'Delivery Note Item', item_code: row.item_code, qty: row.qty, uom: row.uom,
+            against_sales_invoice: invoice, si_detail: row.name, custom_device_serial_number: `X-${i}`,
+          })),
+        };
+        await w.frappe.call('frappe.client.insert', { doc: made });
+        return null;
+      } catch (e: any) {
+        w.frappe.hide_msgprint(true);
+        return String(e?.responseText || e);
+      }
+    }, { invoice, hearingAid: flow.ITEMS.hearingAid });
+    expect(refusal, 'a second note was saved').toContain('already been delivered');
+  });
+
   test('cancelling a delivery note should end its maintenance schedule', async ({ page }) => {
-    // Known bug: the schedule stays, and delivering again adds a second one. Remove this line once fixed.
-    test.fail();
     const { deliveryNote } = await flow.sellAndDeliver(page, frappe, customer, serials);
     expect(await activeSchedules(page)).toHaveLength(1);
     expect(await cancel(page, 'Delivery Note', deliveryNote), 'cancel refused').toBeNull();
@@ -107,8 +150,6 @@ test.describe('Device handover exceptions', () => {
   });
 
   test('cancelling an extension invoice should end the extension schedule', async ({ page }) => {
-    // Known bug: the extension schedule stays although the sale is cancelled. Remove this line once fixed.
-    test.fail();
     const { postingDate } = await flow.sellAndDeliver(page, frappe, customer, serials);
     const [original] = await activeSchedules(page);
     const draft: any = await page.evaluate(async (args) => (await (window as any).frappe.call(
