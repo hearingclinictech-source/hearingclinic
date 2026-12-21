@@ -137,11 +137,11 @@ test.describe('Customer form panels', () => {
   });
 
   test('a serial number containing markup should be shown as text', async () => {
-    // Known bug: the device list inserts serial numbers as HTML. Remove this line once fixed.
-    test.fail();
     const customer = `E2E Panel Markup ${stamp}`;
     await flow.sellAndDeliver(page, frappe, customer, [`<i id="injected-serial">S</i>${stamp}`, `PM-${stamp}-L`]);
     await open(customer);
     expect(await page.locator('#injected-serial').count()).toBe(0);
+    await showDevices();
+    await expect(devices()).toContainText(`<i id="injected-serial">S</i>${stamp}`);
   });
 });

@@ -106,9 +106,6 @@ test.describe('POS Profile on the Sales Invoice', () => {
   }
 
   test('a return invoice should have no POS Profile and it cannot be chosen', async () => {
-    // Known bug: the script meant to clear the profile does not; the return shows an unrelated profile
-    // (the refund itself is right). Remove this line once fixed.
-    test.fail();
     await startReturn('Cash');
     const state = await page.evaluate(() => {
       const frm = (window as any).cur_frm;
