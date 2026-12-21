@@ -116,23 +116,16 @@ test.describe('Customer duplicates and IDs', () => {
   });
 
   test('should refuse the same NRIC typed without dashes', async () => {
-    // Known bug: only the exact text is compared, so the same patient can be registered twice.
-    // Remove this line once fixed.
-    test.fail();
     const result = await register({ customer_name: `${base} Beta`, gender: 'Male', custom_nricpassport: nric.replaceAll('-', '') });
     expect(result.saved, 'the same NRIC was accepted').toBeNull();
   });
 
   test('should refuse changing a saved customer to another customer\'s NRIC', async () => {
-    // Known bug: the NRIC is only checked when a customer is first registered. Remove this line once fixed.
-    test.fail();
     const other = (await register({ customer_name: `${base} Gamma`, gender: 'Male', custom_nricpassport: `${nric}-G` })).saved!;
     expect((await edit(other.name, 'custom_nricpassport', nric)).ok, 'the NRIC of another customer was accepted').toBe(false);
   });
 
   test('should not let two customers have the same customer ID', async () => {
-    // Known bug: the ID can be overwritten with one that is taken. Remove this line once fixed.
-    test.fail();
     const other = (await register({ customer_name: `${base} Delta`, gender: 'Male' })).saved!;
     expect((await edit(other.name, 'custom_customer_id', first.id)).ok, 'a taken customer ID was accepted').toBe(false);
   });

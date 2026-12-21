@@ -191,6 +191,37 @@ class TestCustomerDuplicateCheck(FrappeTestCase):
 		except Exception as e:
 			self.fail(f"Validation raised unexpected exception: {e}")
 
+	def _customer(self, name, nric):
+		return frappe.get_doc({
+			"doctype": "Customer", "customer_name": name, "customer_type": "Individual",
+			"customer_group": "Individual", "territory": "All Territories",
+			"gender": "Male", "custom_nricpassport": nric,
+		})
+
+	def test_nric_with_or_without_dashes_is_the_same(self):
+		"""770707-07-7777 and 900101145678 are one NRIC"""
+		self._customer("_Test Dashes A", "770707-07-7777").insert(ignore_permissions=True)
+		for variant in ("770707077777", "770707-07-7777", "7707 0707 7777", "770707-077777"):
+			with self.assertRaises(frappe.ValidationError, msg=variant):
+				self._customer("_Test Dashes B", variant).insert(ignore_permissions=True)
+
+	def test_nric_ignores_case(self):
+		with self.assertRaises(frappe.ValidationError):
+			self._customer("_Test Case B", "s1234567a").insert(ignore_permissions=True)
+
+	def test_editing_to_another_customers_nric_is_refused(self):
+		other = self._customer("_Test Edit Other", "S2222222B").insert(ignore_permissions=True)
+		other.custom_nricpassport = "S-1234567-A"
+		with self.assertRaises(frappe.ValidationError):
+			other.save(ignore_permissions=True)
+
+	def test_saving_a_customer_with_its_own_nric_is_fine(self):
+		own = self._customer("_Test Edit Self", "S3333333C").insert(ignore_permissions=True)
+		own.customer_name = "_Test Edit Self Renamed"
+		own.save(ignore_permissions=True)
+		own.custom_nricpassport = "S-3333333-C"
+		own.save(ignore_permissions=True)
+
 	def test_nric_check_is_case_sensitive(self):
 		"""Test that NRIC check is exact match (case sensitive if applicable)"""
 		new_customer = frappe.get_doc({
@@ -272,3 +303,14 @@ class TestCustomerDuplicateCheck(FrappeTestCase):
 		# Should fail on insert
 		with self.assertRaises(Exception):
 			new_customer.insert()
+
+
+	def test_customer_id_cannot_be_taken_by_a_second_customer(self):
+		first = self._customer("_Test Id One", "S5050501A").insert(ignore_permissions=True)
+		second = self._customer("_Test Id Two", "S5050502B").insert(ignore_permissions=True)
+		second.custom_customer_id = first.custom_customer_id
+		with self.assertRaises(frappe.ValidationError):
+			second.save(ignore_permissions=True)
+		second.reload()
+		second.customer_name = "_Test Id Two Renamed"
+		second.save(ignore_permissions=True)
