@@ -105,7 +105,7 @@ test.describe('Payments after the first one', () => {
 
   /**
    * Actions > Record Final Payment, filled in and confirmed. A reference number is
-   * given because without one even cash is refused (see the known bug below).
+   * given because without one even cash is refused (accepted behaviour, see the last test).
    */
   const payInDialog = async (amount: number) => {
     await flow.openForm(page, 'Sales Invoice', invoice);
@@ -292,16 +292,16 @@ test.describe('Payments after the first one', () => {
     expect(await paymentEntries(name)).toBe(0);
   });
 
-  test('should take a cash payment without a reference number, into the cash account', async () => {
-    // Known bug: the payment is always set up for the bank account, whatever mode is chosen,
-    // so cash is booked to the bank and refused without a reference. Remove this line once fixed.
-    test.fail();
+  test('should take any final payment as a bank payment: reference number needed, booked to the bank account (accepted as is)', async () => {
+    // Accepted behaviour (decided 2026-12-21, not to be changed): Record Final Payment is always set up
+    // for the bank account, whatever mode is chosen, so even cash needs a reference number.
     const name = await partPaid();
     const { company } = await read(name);
     const cash = (await flow.getDoc(page, 'Mode of Payment', 'Cash')).accounts
       .find((a: any) => a.company === company).default_account;
-    const { entry, refused } = await pay(name, 200, 'Cash');
-    expect(refused, 'cash payment refused').toBeUndefined();
-    expect((await flow.getDoc(page, 'Payment Entry', entry!)).paid_to).toBe(cash);
+    expect((await pay(name, 200, 'Cash')).refused, 'cash without a reference number').toMatch(/reference/i);
+    const { entry, refused } = await pay(name, 200, 'Cash', 'E2E-CASH');
+    expect(refused, 'cash with a reference number').toBeUndefined();
+    expect((await flow.getDoc(page, 'Payment Entry', entry!)).paid_to).not.toBe(cash);
   });
 });

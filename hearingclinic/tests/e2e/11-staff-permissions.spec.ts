@@ -109,8 +109,6 @@ test.describe('Permissions', () => {
   });
 
   test('staff can collect the rest with "Record Final Payment"', async () => {
-    // Known bug: refused, because the role has no access to "Bank Account". Remove this line once fixed.
-    test.fail();
     const invoice = await partPaid();
     const paid = await call(staff, 'hearingclinic.hearingclinic.doc_events.sales_invoice_partial_payment.record_final_payment', {
       invoice_name: invoice, payment_amount: 200, mode_of_payment: 'Cash',
