@@ -3,15 +3,15 @@
 ## Short answer
 
 - **Is the custom functionality covered?** Yes: sales, packages, cards, payments, delivery, maintenance schedules, warranty extensions, the Customer screen, POS Profiles, permissions and print formats each have browser tests, and the schedule dates have backend tests.
-- **Are edge cases covered?** The main ones, yes: missing data, cancellations, returns, duplicates and wrong input. The tests found 13 problems, listed under the gaps; they are marked as known bugs and fail until fixed.
+- **Are edge cases covered?** The main ones, yes: missing data, cancellations, returns, duplicates and wrong input. The tests found 13 problems; all 13 are fixed or, for the Money items, accepted as they are. No known bug is open.
 - **Does a pass prove it works?** Not for every test. ⚠ marks tests that check less than their name suggests (older backend tests).
 
 ## The two layers
 
 | Layer | Tests | Last result (dev, 2026-12-21) | What it really checks |
 |---|---|---|---|
-| Browser (Playwright, `hearingclinic/tests/e2e/`) | 106 | 106 pass (13 of them known bugs, expected to fail), full run in 21 minutes | The real app, end to end |
-| Backend (Python, `test_*.py`) | 108 | 108 pass | Real server code, unevenly |
+| Browser (Playwright, `hearingclinic/tests/e2e/`) | 113 | 113 pass, full run in 23 minutes | The real app, end to end |
+| Backend (Python, `test_*.py`) | 118 | 118 pass | Real server code, unevenly |
 
 ## How to run (dev container)
 
@@ -22,6 +22,10 @@
 3. **Backend tests**, inside the container. Back up first and restore afterwards, because the tests leave records behind:
    `bench --site development.localhost backup`
    `bench --site development.localhost run-tests --app hearingclinic`
+
+4. **Report to QA Studio** (credentials in `.env.qastudio`, git-ignored; SIT = dev, RTP = staging). Add `--no-write` first: it reads QA Studio, writes nothing and dumps what it would send to `test-results/`.
+   `./run-tests-qastudio.sh --env dev --base-url http://<dev site>:8000 [--release 1.2.3] [--no-write]`
+   `./run-backend-tests-qastudio.sh [--release 1.2.3] [--no-write]` (dev container only; backs up the site first; needs `unittest-xml-reporting` in the container's bench env)
 
 Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and changes default settings. Never run backend tests on staging or production.
 
@@ -35,32 +39,29 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 
 ## Gaps, by risk
 
-**Money**
-- Known bugs: Record Final Payment books every payment to the bank account, so cash is booked to the bank and needs a reference number (spec 09).
-- By design as coded, to be confirmed: a partial return of a card invoice is refused, only a full return is accepted (spec 16).
+**Money** (decided 2026-12-21: accepted as is, not to be fixed)
+- Record Final Payment books every payment to the bank account, so even cash needs a reference number (spec 09 documents it).
+- A partial return of a card invoice is refused, only a full return is accepted (spec 16).
 - Cancelling an invoice that had a final payment leaves the money as unallocated credit on the customer (spec 16): staff have to refund or reallocate it.
 
-**Devices and warranty**
-- Packages, behaviour seen on dev (the user has an issue for it; expected behaviour to be decided):
-  - A part already on the invoice stops the whole package from being added, warranty included.
-  - A second, different package is not expanded, because the packages share parts.
-  - Changing the package quantity does not change the part quantities.
-- Known bugs (spec 10):
-  - A delivery note without serial numbers, or with only one of two, is submitted without a warning; the device is missing from the maintenance schedule.
-  - A second delivery note for the same invoice is accepted.
-  - Cancelling a delivery note or an extension invoice leaves its maintenance schedule active.
+**Devices and warranty** (fixed 2026-12-21, tested in specs 03 and 10)
+- Packages: parts go directly below the package row; a part already on the invoice, a second package sharing parts, and a package quantity above 1 all work; parts are never added twice for the same row. A second row of the same package gets its own parts.
+- A delivery note cannot be submitted while a hearing aid lacks a serial number (or has fewer than its quantity).
+- A second delivery note for the same invoice items is refused (both from the button and by hand).
+- Cancelling a delivery note cancels its maintenance schedule (refused with a clear message if visits are already recorded).
+- Cancelling an extension invoice cancels its extension schedule (spec 10).
+- "Create Sales Invoice as Draft" unticked: the extension invoice is submitted as an ordinary unpaid invoice (spec 06).
 - A visit created with "Get Items From > Delivery Note" does not carry the device serial numbers.
 
 **Customers and other**
-- Known bug (spec 11): staff with only "Hearing Clinic User" cannot use Record Final Payment (no access to "Bank Account").
-- Known bugs (spec 12): the same NRIC typed with and without dashes is accepted as a new customer; editing a saved customer to another one's NRIC is accepted; a customer ID can be overwritten with one already in use (one ID is used twice in the production copy).
-- Known bugs (specs 13, 15): the device list on the Customer screen shows a serial number containing markup as HTML; a return invoice shows a POS Profile although the script is meant to clear it (the refund itself is right).
+- Fixed: staff with only "Hearing Clinic User" can use Record Final Payment (spec 11); NRIC is unique ignoring dashes, spaces and case, also when editing a customer (spec 12, backend).
+- Fixed: a customer ID cannot be changed to one already in use (spec 12; the two customers that already share F-0340 can still be saved); serial numbers with markup show as text in the device list (spec 13); a return invoice shows no POS Profile (spec 15).
 - Two registrations at the same moment: not tested, there is one operator.
 
 ## Next steps
 
-1. Report results to QA Studio (`sit` on dev, `rtp` on staging).
-2. Decide the package cases and fix the known bugs; each fix removes a `test.fail()` line.
+1. First real reports to QA Studio (`sit` on dev, `rtp` on staging); the project "Hearing Clinic" is still empty and the no-write dry runs passed.
+2. Clean up data: missing serial numbers, extensions sold on delivery notes only, schedule header dates (see the session notes).
 3. Nothing on the original test list is left open. What the deleted Jest tests described is now covered by specs 03, 13 and 15.
 
 ## Browser tests: use cases
@@ -101,13 +102,18 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 | 100 should show card as Partially Used after transaction | Customer pays with the card: balance down, Partially Used |
 | should show card as Fully Used when balance is zero | Customer uses the last of the card: Fully Used |
 
-### Invoices with packages — `03-sales-invoice-packages.spec.ts` (6)
+### Invoices with packages — `03-sales-invoice-packages.spec.ts` (11)
 
 | Test | Use case |
 |---|---|
 | should add every part of a package with its quantity | Staff choose a package: all its parts appear on the invoice |
 | should charge the package price only, also after submit | Customer pays the package price; every part is 0 |
-| should not add the parts again when the package is added twice | The same package entered twice does not duplicate the parts |
+| should not add the parts again when the same package row is chosen again | Choosing the item again does not duplicate its parts |
+| should give a second row of the same package its own parts | Two packages sold: both complete |
+| should unfold a package although one of its parts is already on the invoice | A separately sold part does not stop the package |
+| should unfold a second, different package that shares parts with the first | Two different packages on one invoice |
+| should multiply the parts by the package quantity, also when it is changed later | Two packages: double parts, and back |
+| should expand a package that was typed in with a quantity of 2 | Quantity entered at the start |
 | should not add the parts again with "Expand All Bundles" | The button does not duplicate parts |
 | should set a changed part price back to 0 with "Set Component Rates to 0" | Staff correct a part price with the button |
 | should charge a pair package once, with both pieces at 0 | A pair is charged once; both pieces are 0 |
@@ -134,7 +140,7 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 | should create a draft extension invoice from the schedule | Staff create the extension invoice from the schedule, as a draft |
 | should create a schedule with 6-monthly visits when the invoice is submitted | Customer buys the extension: a new schedule with 6-monthly visits |
 | should leave the original schedule unchanged | The old schedule stays as it was |
-| should also work with "Create Sales Invoice as Draft" unticked | Extension without the draft step (known bug: expected to fail) |
+| should also work with "Create Sales Invoice as Draft" unticked | Extension without the draft step |
 
 ### Using a card on an invoice — `07-vac-dialog.spec.ts` (9)
 
@@ -172,18 +178,20 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 | two drafts on one card should never spend more than the card holds | The card was used elsewhere in the meantime: warning, the difference stays open |
 | should warn and leave everything open when the card is empty by then | The card was emptied in the meantime: warning, the whole amount stays open and can be collected |
 | should not offer or accept "Value Add Card" as a final payment | A card cannot be booked as an instalment without being charged |
-| should take a cash payment without a reference number, into the cash account | Cash instalment goes into cash (known bug: expected to fail) |
+| should take any final payment as a bank payment: reference number needed, booked to the bank account (accepted as is) | Documents the accepted behaviour of cash instalments |
 
-### Handover exceptions — `10-device-exceptions.spec.ts` (6)
+### Handover exceptions — `10-device-exceptions.spec.ts` (8)
 
 | Test | Use case |
 |---|---|
-| should warn when no hearing aid has a serial number | Staff forget the serial numbers (known bug: expected to fail) |
-| should warn when one of two hearing aids has no serial number | Staff forget one serial number (known bug: expected to fail) |
+| should refuse to submit when no hearing aid has a serial number | Staff forget the serial numbers: submission blocked with a warning |
+| should refuse to submit when one of two hearing aids has no serial number | Staff forget one serial number: blocked |
+| should submit once every hearing aid has a serial number | Complete note goes through and makes the schedule |
 | should not let an invoice be cancelled once the devices are handed over | A delivered sale cannot simply be cancelled |
-| should not deliver the same invoice twice | Devices are booked out once only (known bug: expected to fail) |
-| cancelling a delivery note should end its maintenance schedule | Handover is undone: no visits stay planned (known bug: expected to fail) |
-| cancelling an extension invoice should end the extension schedule | Extension sale is undone: no visits stay planned (known bug: expected to fail) |
+| should not deliver the same invoice twice | Devices are booked out once only (button) |
+| should refuse a second delivery note made by hand for the same invoice | Devices are booked out once only (manual note) |
+| cancelling a delivery note should end its maintenance schedule | Handover is undone: no visits stay planned |
+| cancelling an extension invoice should end the extension schedule | Extension sale is undone: no visits stay planned |
 
 ### Permissions — `11-staff-permissions.spec.ts` (9)
 
@@ -192,7 +200,7 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 | staff can register a customer, sell, deliver and get a maintenance schedule | The normal sale works with the staff role |
 | staff can sell a card and let the customer pay with it | Card sales work with the staff role |
 | staff can take a part payment | Customer pays part |
-| staff can collect the rest with "Record Final Payment" | Customer pays the rest (known bug: expected to fail) |
+| staff can collect the rest with "Record Final Payment" | Customer pays the rest |
 | staff can extend a warranty | Warranty extension works with the staff role |
 | staff cannot change prices, payment setup or users | Staff cannot alter prices or create logins |
 | a login without a role cannot read invoices | No role, no data |
@@ -210,9 +218,9 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 | should refuse a change of gender that no longer fits the customer ID | The ID prefix cannot contradict the gender |
 | should not register a customer without a gender | No ID can be made without a gender |
 | should keep names with / ' and quotes working | Names such as "A/L" work |
-| should refuse the same NRIC typed without dashes | The same patient cannot be registered twice (known bug: expected to fail) |
-| should refuse changing a saved customer to another customer's NRIC | The NRIC check also holds on edit (known bug: expected to fail) |
-| should not let two customers have the same customer ID | Customer IDs are unique (known bug: expected to fail) |
+| should refuse the same NRIC typed without dashes | The same patient cannot be registered twice |
+| should refuse changing a saved customer to another customer's NRIC | The NRIC check also holds on edit |
+| should not let two customers have the same customer ID | Customer IDs are unique |
 
 ### Customer form panels — `13-customer-panels.spec.ts` (8)
 
@@ -225,7 +233,7 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 | visit notes with markup are shown as text | A note with HTML or script is displayed, not executed |
 | a returned sale is no longer listed as the customer's device | A returned sale disappears from the device list |
 | a device that was invoiced but not delivered yet is listed without serial number | Ordered devices are listed before delivery |
-| a serial number containing markup should be shown as text | Special characters in a serial number (known bug: expected to fail) |
+| a serial number containing markup should be shown as text | Special characters in a serial number |
 
 ### Maintenance Visit — `14-maintenance-visit.spec.ts` (3)
 
@@ -244,7 +252,7 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 | changing the POS Profile replaces the payment methods | Staff correct the way of payment |
 | each payment method is booked to the account set up for it | Cash goes to the cash account |
 | a return of a "Cash" / "Credit Card" sale is refunded by the same method, from the same account (2 tests) | Refunds go back the way the money came |
-| a return invoice should have no POS Profile and it cannot be chosen | A return shows no stray profile (known bug: expected to fail) |
+| a return invoice should have no POS Profile and it cannot be chosen | A return shows no stray profile |
 
 ### Money edge cases — `16-money-edge-cases.spec.ts` (4)
 
