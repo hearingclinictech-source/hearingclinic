@@ -26,6 +26,10 @@ def validate(doc, method):
             validate_return_vac_payment(doc)
         return
 
+    # A return only gives money back to the card, which is fine for a card cancelled since
+    if frappe.db.get_value("Value Add Card", doc.value_add_card, "status") == "Cancelled":
+        frappe.throw(_("Value Add Card {0} is cancelled and cannot be used for payment.").format(doc.value_add_card))
+
     apply_card_payment(doc)
 
 

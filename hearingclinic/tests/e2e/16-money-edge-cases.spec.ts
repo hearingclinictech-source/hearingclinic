@@ -82,18 +82,20 @@ test.describe('Money edge cases', () => {
   });
 
   test('a card that was cancelled cannot pay an invoice', async () => {
-    // Known bug: only the form hides such a card; the server lets it pay (and a submit spends it and sets it to "Fully Used").
-    // Remove this line once fixed.
-    test.fail();
     const dead = (await flow.insert(page, { doctype: 'Value Add Card', customer, amount_paid: 100, card_value: 160 })).name;
     await call('frappe.client.set_value', { doctype: 'Value Add Card', name: dead, fieldname: 'status', value: 'Cancelled' });
     await flow.createInvoice(page, frappe, customer, [{ item_code: flow.ITEMS.accessory }]);
     await frappe.saveForm();
     const invoice = await flow.docName(page);
-    await call('frappe.client.set_value', { doctype: 'Sales Invoice', name: invoice, fieldname: 'value_add_card', value: dead });
+    // Straight to the server: the form does not offer a cancelled card
+    const set = await call('frappe.client.set_value', { doctype: 'Sales Invoice', name: invoice, fieldname: 'value_add_card', value: dead });
+    expect(set.ok, 'the cancelled card was accepted').toBe(false);
+    expect(set.said).toContain('is cancelled');
+    const doc = await flow.getDoc(page, 'Sales Invoice', invoice);
+    expect(doc.value_add_card || '').toBe('');
+    expect(doc.card_amount_used).toBe(0);
     const card = await flow.getDoc(page, 'Value Add Card', dead);
-    expect(card.status, 'the cancelled card was reactivated').toBe('Cancelled');
-    expect((await flow.getDoc(page, 'Sales Invoice', invoice)).card_amount_used, 'the cancelled card pays').toBe(0);
+    expect([card.status, card.current_balance]).toEqual(['Cancelled', 160]);
   });
 
   test('the printed invoice shows what was paid and what is still open', async () => {

@@ -3,14 +3,14 @@
 ## Short answer
 
 - **Is the custom functionality covered?** Yes: sales, packages, cards, payments, delivery, maintenance schedules, warranty extensions, the Customer screen, POS Profiles, permissions and print formats each have browser tests, and the schedule dates have backend tests.
-- **Are edge cases covered?** The main ones, yes: missing data, cancellations, returns, duplicates and wrong input. The tests found 14 problems, listed under the gaps; they are marked as known bugs and fail until fixed.
+- **Are edge cases covered?** The main ones, yes: missing data, cancellations, returns, duplicates and wrong input. The tests found 13 problems, listed under the gaps; they are marked as known bugs and fail until fixed.
 - **Does a pass prove it works?** Not for every test. ⚠ marks tests that check less than their name suggests (older backend tests).
 
 ## The two layers
 
 | Layer | Tests | Last result (dev, 2026-12-21) | What it really checks |
 |---|---|---|---|
-| Browser (Playwright, `hearingclinic/tests/e2e/`) | 106 | 106 pass (14 of them known bugs, expected to fail), full run in 21 minutes | The real app, end to end |
+| Browser (Playwright, `hearingclinic/tests/e2e/`) | 106 | 106 pass (13 of them known bugs, expected to fail), full run in 21 minutes | The real app, end to end |
 | Backend (Python, `test_*.py`) | 108 | 108 pass | Real server code, unevenly |
 
 ## How to run (dev container)
@@ -36,7 +36,7 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 ## Gaps, by risk
 
 **Money**
-- Known bugs: Record Final Payment books every payment to the bank account, so cash is booked to the bank and needs a reference number (spec 09); a card with status "Cancelled" can still pay an invoice when set behind the screen's back (spec 16).
+- Known bugs: Record Final Payment books every payment to the bank account, so cash is booked to the bank and needs a reference number (spec 09).
 - By design as coded, to be confirmed: a partial return of a card invoice is refused, only a full return is accepted (spec 16).
 - Cancelling an invoice that had a final payment leaves the money as unallocated credit on the customer (spec 16): staff have to refund or reallocate it.
 
@@ -252,7 +252,7 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 |---|---|
 | a partial return of a card invoice is refused | Only a full return of a card sale is accepted |
 | cancelling an invoice that had a final payment leaves the payment as credit | The customer's money is not lost when a sale is cancelled |
-| a card that was cancelled cannot pay an invoice | A cancelled card is worthless (known bug: expected to fail) |
+| a card that was cancelled cannot pay an invoice | A cancelled card is refused, also when set behind the screen's back |
 | the printed invoice shows what was paid and what is still open | Print formats show paid and outstanding amounts |
 
 ### Sale without a package — `17-sale-without-package.spec.ts` (2)
