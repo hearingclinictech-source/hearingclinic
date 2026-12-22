@@ -2,6 +2,7 @@
 Rules for Delivery Notes:
 - a note cannot be submitted while a hearing aid has no serial number
 - an invoice item cannot be delivered more than once
+- a warranty extension cannot be put on a note (it is sold on a Sales Invoice)
 - cancelling a note also cancels the maintenance schedule it created
 """
 import re
@@ -11,6 +12,7 @@ from frappe import _
 from frappe.utils import flt
 
 HEARING_AIDS = "Hearing Aids"
+WARRANTY_EXTENSION = "Warranty Extension"
 
 
 def _serials(value):
@@ -23,13 +25,31 @@ def _item_group(item_code):
 
 
 def validate(doc, method=None):
-    """A saved note may not deliver more of an invoice item than was invoiced."""
+    """A saved note may not deliver more of an invoice item than was invoiced, nor carry a warranty extension."""
+    check_no_warranty_extension(doc)
     check_not_delivered_before(doc)
 
 
 def before_submit(doc, method=None):
     check_serial_numbers(doc)
     check_not_delivered_before(doc)
+
+
+def check_no_warranty_extension(doc):
+    """A warranty extension is sold on a Sales Invoice; only there it gets its maintenance visits."""
+    if doc.get("is_return"):
+        return
+    rows = [
+        str(row.idx) for row in doc.items
+        if row.item_code and _item_group(row.item_code) == WARRANTY_EXTENSION
+    ]
+    if rows:
+        frappe.throw(
+            _("A warranty extension cannot be added to a Delivery Note (row {0}). Sell it on a Sales Invoice with "
+              "the 'Create Warranty Extension' button on the customer's Maintenance Schedule: that invoice creates the "
+              "extra maintenance visits.").format(", ".join(rows)),
+            title=_("Warranty Extension Not Allowed"),
+        )
 
 
 def check_serial_numbers(doc):

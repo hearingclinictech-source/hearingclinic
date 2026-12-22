@@ -10,8 +10,8 @@
 
 | Layer | Tests | Last result (dev, 2026-12-21) | What it really checks |
 |---|---|---|---|
-| Browser (Playwright, `hearingclinic/tests/e2e/`) | 113 | 113 pass, full run in 23 minutes | The real app, end to end |
-| Backend (Python, `test_*.py`) | 118 | 118 pass | Real server code, unevenly |
+| Browser (Playwright, `hearingclinic/tests/e2e/`) | 115 | 113 pass on 2026-12-21 (23 min); the two new tests of spec 10 passed separately | The real app, end to end |
+| Backend (Python, `test_*.py`) | 124 | 118 pass on 2026-12-21; the 6 new tests passed separately | Real server code, unevenly |
 
 ## How to run (dev container)
 
@@ -28,6 +28,25 @@
    `./run-backend-tests-qastudio.sh [--release 1.2.3] [--no-write]` (dev container only; backs up the site first; needs `unittest-xml-reporting` in the container's bench env)
    In QA Studio: the run's *Environment* is `dev` or `staging`; the run name starts with the test type (`[v1.1.0] SIT · 2026-12-22 Browser Tests`); the description starts with a line with test type, environment, site, repo version/commit and installed Frappe/ERPNext/app versions (for staging set `QA_STUDIO_VERSION_CMD` in `.env.qastudio` to a command that prints `bench version` there).
    Type and priority of each test case come from `hearingclinic/tests/classification.json` (by test file; tests tagged `@smoke` are type SMOKE). They are set when a case is created; `scripts/sync_qastudio_classification.py [--apply]` fixes existing cases.
+5. **Staging (RTP): back up before every upgrade.** On the staging host (`ssh ubuntu@hc-staging`), in `~/docker/frappe_docker`. Staging is small (about 5 MB database, 2.4 MB files), so this takes seconds. Replace `pre-1.1.0` with a name for the release.
+   1. Tag the current image as the rollback:
+      `docker tag custom:15 custom:15-pre-1.1.0`
+   2. Take the backup (database, public and private files, site config):
+      `docker compose -p frappe -f compose.custom.yaml exec -T backend bench --site crm.myhearingclinic.org backup --with-files`
+   3. Copy the newest set out of the container, because the upgrade recreates the containers:
+      ```
+      mkdir -p backups/pre-1.1.0
+      CID=$(docker compose -p frappe -f compose.custom.yaml ps -q backend)
+      B=/home/frappe/frappe-bench/sites/crm.myhearingclinic.org/private/backups
+      LATEST=$(docker exec "$CID" bash -c "ls -1t $B/*-database.sql.gz | head -1 | sed 's#.*/##; s#-database.sql.gz##'")
+      for f in database.sql.gz site_config_backup.json files.tar private-files.tar; do
+        docker cp "$CID:$B/$LATEST-$f" backups/pre-1.1.0/
+      done
+      ```
+   4. Check it: `ls -lh backups/pre-1.1.0/` shows four files, `gzip -t backups/pre-1.1.0/*-database.sql.gz` is silent and `zcat backups/pre-1.1.0/*-database.sql.gz | tail -2` ends with `-- Dump completed on ...`.
+   5. Upgrade with `./upgrade-customapp.sh` (builds the image from GitHub `develop`, migrates, rebuilds assets) and check `bench version`.
+   6. Roll back only if needed: `docker tag custom:15-pre-1.1.0 custom:15`, `docker compose -f compose.custom.yaml -p frappe up -d --force-recreate`, then `bench --site crm.myhearingclinic.org restore <database dump> --force` (copy the dump back into the container's `private/backups` first).
+   The staging Administrator password is still the old production one, and staging holds the 19 Dec production copy plus E2E test records.
 
 Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and changes default settings. Never run backend tests on staging or production.
 
@@ -53,6 +72,7 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 - Cancelling a delivery note cancels its maintenance schedule (refused with a clear message if visits are already recorded).
 - Cancelling an extension invoice cancels its extension schedule (spec 10).
 - "Create Sales Invoice as Draft" unticked: the extension invoice is submitted as an ordinary unpaid invoice (spec 06).
+- A warranty extension cannot be added to a Delivery Note (backend test, spec 10); an invoice extension row without serial numbers, start date or warranty length cannot be saved (backend test, spec 10). Before, a hand-typed extension row paid without any visits being created, and the 8 extensions on hand-made delivery notes got no schedule.
 - A visit created with "Get Items From > Delivery Note" does not carry the device serial numbers.
 
 **Customers and other**
@@ -182,7 +202,7 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 | should not offer or accept "Value Add Card" as a final payment | A card cannot be booked as an instalment without being charged |
 | should take any final payment as a bank payment: reference number needed, booked to the bank account (accepted as is) | Documents the accepted behaviour of cash instalments |
 
-### Handover exceptions — `10-device-exceptions.spec.ts` (8)
+### Handover exceptions — `10-device-exceptions.spec.ts` (10)
 
 | Test | Use case |
 |---|---|
@@ -194,6 +214,8 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 | should refuse a second delivery note made by hand for the same invoice | Devices are booked out once only (manual note) |
 | cancelling a delivery note should end its maintenance schedule | Handover is undone: no visits stay planned |
 | cancelling an extension invoice should end the extension schedule | Extension sale is undone: no visits stay planned |
+| should refuse a warranty extension typed onto a delivery note | An extension is sold on an invoice only; a note with an extension row cannot be saved |
+| should refuse an invoice with an extension row that has no serial numbers or start date | An invoice typed by hand cannot be paid without creating the extension visits; a complete row is accepted |
 
 ### Permissions — `11-staff-permissions.spec.ts` (9)
 
@@ -431,3 +453,24 @@ Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and
 | `test_the_number_of_visits_matches_the_dates_that_are_set` | No visit is left without a date or lost |
 | `test_visit_months_for_each_extension_length` | A warranty extension gets visits every 6 months, and at the end |
 | `test_every_visit_gets_a_date_in_order_and_the_last_is_at_the_end` | All extension visits are dated, in order, for six start dates |
+
+### Delivery note rules — `test_delivery_note_checks.py` (7)
+
+| Test | Use case |
+|---|---|
+| `test_serial_splitting` | Serial numbers separated by line, comma, semicolon or `\|` are counted correctly |
+| `test_missing_serial_blocks_submission` | A hearing aid without a serial number blocks submission |
+| `test_too_few_serials_for_quantity_blocks_submission` | Two devices with one serial number block submission |
+| `test_serials_present_pass` | Complete serial numbers pass |
+| `test_other_items_need_no_serial` | Accessories and packages need no serial number |
+| `test_warranty_extension_on_delivery_note_is_refused` | An extension row on a delivery note cannot be saved |
+| `test_other_items_and_returns_pass_the_extension_rule` | Normal rows and returns are not affected by that rule |
+
+### Extension rows on invoices — `test_extension_rows.py` (4)
+
+| Test | Use case |
+|---|---|
+| `test_extension_without_serial_is_refused` | An extension without serial numbers cannot be saved (it would be paid with no visits) |
+| `test_extension_without_start_date_is_refused` | Same without a start date |
+| `test_complete_extension_passes` | The extension the button creates is accepted |
+| `test_other_items_and_returns_pass` | Other items and returns are not affected |

@@ -169,4 +169,38 @@ test.describe('Device handover exceptions', () => {
     expect(await cancel(page, 'Sales Invoice', draft.sales_invoice), 'cancel refused').toBeNull();
     expect((await activeSchedules(page)).map((s) => s.name), 'extension still active').toEqual([original.name]);
   });
+
+  /** Save a document by hand, as staff could on a blank form. Returns null when saved, else the server's refusal. */
+  const insertByHand = (page: Page, doc: object): Promise<string | null> =>
+    page.evaluate(async (doc) => {
+      const w = window as any;
+      try {
+        await w.frappe.call('frappe.client.insert', { doc });
+        return null;
+      } catch (e: any) {
+        w.frappe.hide_msgprint(true);
+        return String(e?.responseText || e);
+      }
+    }, doc);
+
+  test('should refuse a warranty extension typed onto a delivery note', async ({ page }) => {
+    await flow.sellAndDeliver(page, frappe, customer, serials);
+    const refusal = await insertByHand(page, {
+      doctype: 'Delivery Note', customer, items: [{ doctype: 'Delivery Note Item', item_code: 'WAR-EXT-0001', qty: 1 }],
+    });
+    expect(refusal, 'the extension was saved on a delivery note').toContain('cannot be added to a Delivery Note');
+  });
+
+  test('should refuse an invoice with an extension row that has no serial numbers or start date', async ({ page }) => {
+    await flow.sellAndDeliver(page, frappe, customer, serials);
+    const row = { doctype: 'Sales Invoice Item', item_code: 'WAR-EXT-0001', qty: 1, rate: 1000 };
+    const invoice = { doctype: 'Sales Invoice', customer, is_pos: 0, posting_date: flow.addMonths(new Date().toISOString().slice(0, 10), 0) };
+    expect(await insertByHand(page, { ...invoice, items: [row] }), 'saved without serials').toContain('needs its device serial numbers');
+    expect(await insertByHand(page, { ...invoice, items: [{ ...row, custom_warranty_serial_number: serials.join(' | ') }] }),
+      'saved without start date').toContain('needs its device serial numbers');
+    expect(
+      await insertByHand(page, { ...invoice, items: [{ ...row, custom_warranty_serial_number: serials.join(' | '),
+        custom_extension_start_date: invoice.posting_date }] }),
+      'a complete extension row was refused').toBeNull();
+  });
 });

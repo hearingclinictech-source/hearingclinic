@@ -11,6 +11,36 @@ from frappe.utils import add_months, getdate
 RECURRING_INTERVAL_MONTHS = 6  # Interval for recurring maintenance visits
 
 
+def validate_extension_rows(doc, method=None):
+    """
+    An extension row needs the serial numbers and the start date, because the maintenance
+    schedule is built from them on submit. Without them the invoice would be paid and
+    no visits created (silently). The 'Create Warranty Extension' button fills both.
+    """
+    if doc.get("is_return"):
+        return
+    problems = []
+    for row in doc.items:
+        if not row.item_code or frappe.get_cached_value("Item", row.item_code, "item_group") != "Warranty Extension":
+            continue
+        missing = []
+        if not (row.get("custom_warranty_serial_number") or "").strip():
+            missing.append(_("Warranty Serial Number"))
+        if not row.get("custom_extension_start_date"):
+            missing.append(_("Extension Start Date"))
+        if not frappe.get_cached_value("Item", row.item_code, "custom_warranty"):
+            missing.append(_("warranty length on the item"))
+        if missing:
+            problems.append(_("Row {0}: {1} is missing: {2}").format(row.idx, row.item_code, ", ".join(missing)))
+    if problems:
+        frappe.throw(
+            _("A warranty extension needs its device serial numbers and start date, otherwise no maintenance "
+              "visits are created. Use the 'Create Warranty Extension' button on the customer's Maintenance Schedule, "
+              "or fill in:") + "<br>" + "<br>".join(problems),
+            title=_("Warranty Extension Incomplete"),
+        )
+
+
 def create_maintenance_schedule_from_sales_invoice(doc, method=None):
     """
     Hook function for Sales Invoice on_submit event.
