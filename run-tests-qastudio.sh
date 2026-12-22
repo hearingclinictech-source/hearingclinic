@@ -35,7 +35,7 @@ USAGE:
     $0 --env dev|staging [OPTIONS]
 
 OPTIONS:
-    -e, --env dev|staging      dev = SIT (system integration test, dev site), staging = RTP (release test)
+    -e, --env dev|staging      Environment tested. dev = test type SIT (system integration test), staging = RTP (release test)
     -u, --base-url URL         Site to test (default: the address configured for the environment)
     -s, --suffix "Text"        Suffix for the run name (default: "Browser Tests")
     -g, --grep "pattern"       Only tests matching the pattern
@@ -73,8 +73,8 @@ while [[ $# -gt 0 ]]; do
 done
 
 case "$TEST_ENVIRONMENT" in
-    dev)     export TEST_ENV=development; QA_ENV=sit ;;
-    staging) export TEST_ENV=staging;     QA_ENV=rtp ;;
+    dev)     export TEST_ENV=development; TEST_TYPE=SIT ;;
+    staging) export TEST_ENV=staging;     TEST_TYPE=RTP ;;
     *) print_error "--env dev|staging is required"; exit 1 ;;
 esac
 [[ -n "$BASE_URL_OPT" ]] && export BASE_URL="$BASE_URL_OPT"
@@ -89,7 +89,7 @@ if [[ -n "$RELEASE" ]]; then
 fi
 
 # Read QA_STUDIO_* from .env.qastudio when not already in the environment (parsed, not sourced; commented lines ignored)
-for VAR in QA_STUDIO_API_URL QA_STUDIO_API_KEY QA_STUDIO_PROJECT_ID; do
+for VAR in QA_STUDIO_API_URL QA_STUDIO_API_KEY QA_STUDIO_PROJECT_ID QA_STUDIO_VERSION_CMD; do
     if [[ -z "${!VAR:-}" && -f "$ENV_FILE" ]]; then
         VALUE=$(grep -E "^${VAR}=" "$ENV_FILE" | tail -1 | cut -d'=' -f2- | tr -d '\r"'"'") || true
         [[ -n "$VALUE" ]] && export "$VAR=$VALUE"
@@ -107,13 +107,15 @@ if [[ -z "${QA_STUDIO_API_URL:-}" || -z "${QA_STUDIO_API_KEY:-}" || -z "${QA_STU
 fi
 [[ "$NO_WRITE" == "true" ]] && export QA_STUDIO_DRY_RUN=1
 
-RUN_NAME="${RELEASE_TAG}$(date +"%Y-%m-%d") $CUSTOM_SUFFIX"
+source scripts/qastudio_run_info.sh
+RUN_NAME="${RELEASE_TAG}${TEST_TYPE} · $(date +"%Y-%m-%d") $CUSTOM_SUFFIX"
 export QA_STUDIO_RUN_NAME="$RUN_NAME"
-export QA_STUDIO_RUN_DESCRIPTION="Labels: browser${LABELS:+,$LABELS} | env: $TEST_ENVIRONMENT (${QA_ENV})"
-export QA_STUDIO_ENVIRONMENT="$QA_ENV"
+# First line: what was tested where (test type, environment, site, code, installed versions); then the labels
+export QA_STUDIO_RUN_DESCRIPTION="Test type: ${TEST_TYPE} | Environment: ${TEST_ENVIRONMENT} | Site: ${BASE_URL:-default for $TEST_ENVIRONMENT} | Repo: $(qastudio_repo_info) | Site versions: $(qastudio_site_versions "$TEST_ENVIRONMENT" frappe_docker_devcontainer-frappe-1 /workspace/development/frappe-bench) | Suite: browser | Labels: browser${LABELS:+,$LABELS}"
+export QA_STUDIO_ENVIRONMENT="$TEST_ENVIRONMENT"
 [[ -n "$GROUP_NAME" ]] && export QA_STUDIO_MILESTONE="$GROUP_NAME"
 
-print_info "Run name: $RUN_NAME | environment: $QA_ENV${BASE_URL:+ | site: $BASE_URL}"
+print_info "Run name: $RUN_NAME | environment: $TEST_ENVIRONMENT${BASE_URL:+ | site: $BASE_URL}"
 [[ -n "$GROUP_NAME" ]] && print_info "Milestone: $GROUP_NAME"
 
 mkdir -p test-results

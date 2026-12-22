@@ -29,6 +29,15 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// Type and priority of a new test case, by test file: tests/classification.json (@smoke tests become SMOKE)
+const CLASSIFICATION = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'classification.json'), 'utf8'));
+const classify = (file, smoke) => {
+  const key = path.basename(String(file ?? '')).replace(/\.(spec\.)?(ts|js|mjs|py)$/, '');
+  const c = { ...CLASSIFICATION.default, ...(CLASSIFICATION.files[key] ?? {}) };
+  return smoke ? { ...c, type: 'SMOKE' } : c;
+};
 
 const ANSI = /\u001b\[[0-9;]*m/g;
 const strip = (s) => (s == null ? s : String(s).replace(ANSI, ''));
@@ -144,7 +153,7 @@ export class Resolver {
       title: t.title.slice(0, 500),
       description: `Created by the QA Studio reporter. Source: ${t.file}`,
       suiteId: await this.suite(t.chain),
-      priority: 'MEDIUM', type: 'E2E', automationStatus: 'AUTOMATED',
+      ...(({ type, priority }) => ({ type, priority }))(classify(t.file, t.smoke)), automationStatus: 'AUTOMATED',
     }));
     this.byKey.set(this.key(t.chain, t.title), [{ id }]);
     this.stats.created++;
@@ -293,7 +302,7 @@ export default class QaStudioReporter {
     this.counts.total++;
     this.counts[status === 'passed' ? 'passed' : failed ? 'failed' : 'skipped']++;
     this.failedAttempts.delete(test.id);
-    this.buffer.push({ payload, attachments, ref: { tid: /@T([0-9a-f]{8})/.exec(test.title)?.[1], file, chain, title } });
+    this.buffer.push({ payload, attachments, ref: { tid: /@T([0-9a-f]{8})/.exec(test.title)?.[1], file, chain, title, smoke: (test.tags ?? []).includes('@smoke') } });
     if (this.buffer.length >= this.o.batchSize) this.flush();
   }
 

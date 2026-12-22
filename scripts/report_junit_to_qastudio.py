@@ -33,6 +33,15 @@ def load_env_file(path=".env.qastudio"):
             os.environ[m.group(1)] = m.group(2).strip().strip("\"'")
 
 
+def classify(source):
+    """Type and priority of a new test case, from hearingclinic/tests/classification.json (by test file)"""
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "hearingclinic", "tests", "classification.json")
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    key = re.sub(r"\.(spec\.)?(ts|js|mjs|py)$", "", os.path.basename(source))
+    return {**data["default"], **data["files"].get(key, {})}
+
+
 def norm(s):
     return re.sub(r"[^a-z0-9]", "", str(s or "").lower())
 
@@ -129,7 +138,7 @@ class Resolver:
         case_id = id_of(self.api.call("POST", f"/projects/{self.pid}/cases", {
             "title": title[:500],
             "description": f"Created by report_junit_to_qastudio.py. Source: {source}",
-            "suiteId": self.suite(chain), "priority": "MEDIUM", "type": "FUNCTIONAL", "automationStatus": "AUTOMATED",
+            "suiteId": self.suite(chain), **classify(source), "automationStatus": "AUTOMATED",
         }))
         self.by_key[self.key(chain, title)] = [{"id": case_id}]
         self.created += 1

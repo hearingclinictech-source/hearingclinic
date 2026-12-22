@@ -99,9 +99,11 @@ if [[ "$NO_UPLOAD" != "true" && ( -z "${QA_STUDIO_API_URL:-}" || -z "${QA_STUDIO
     exit 1
 fi
 
-export QA_STUDIO_RUN_NAME="${RELEASE_TAG}$(date +"%Y-%m-%d") $CUSTOM_SUFFIX"
-export QA_STUDIO_RUN_DESCRIPTION="Labels: backend${LABELS:+,$LABELS} | env: dev (sit)"
-export QA_STUDIO_ENVIRONMENT="sit"
+source scripts/qastudio_run_info.sh
+export QA_STUDIO_RUN_NAME="${RELEASE_TAG}SIT · $(date +"%Y-%m-%d") $CUSTOM_SUFFIX"
+# First line: what was tested where (test type, environment, site, code, installed versions); then the labels
+export QA_STUDIO_RUN_DESCRIPTION="Test type: SIT | Environment: dev | Site: $SITE | Repo: $(qastudio_repo_info) | Site versions: $(qastudio_site_versions dev "$CONTAINER" "$BENCH_DIR") | Suite: backend | Labels: backend${LABELS:+,$LABELS}"
+export QA_STUDIO_ENVIRONMENT="dev"
 [[ -n "$GROUP_NAME" ]] && export QA_STUDIO_MILESTONE="$GROUP_NAME"
 print_info "Run name: $QA_STUDIO_RUN_NAME | site: $SITE${GROUP_NAME:+ | milestone: $GROUP_NAME}"
 

@@ -26,6 +26,8 @@
 4. **Report to QA Studio** (credentials in `.env.qastudio`, git-ignored; SIT = dev, RTP = staging). Add `--no-write` first: it reads QA Studio, writes nothing and dumps what it would send to `test-results/`.
    `./run-tests-qastudio.sh --env dev --base-url http://<dev site>:8000 [--release 1.2.3] [--no-write]`
    `./run-backend-tests-qastudio.sh [--release 1.2.3] [--no-write]` (dev container only; backs up the site first; needs `unittest-xml-reporting` in the container's bench env)
+   In QA Studio: the run's *Environment* is `dev` or `staging`; the run name starts with the test type (`[v1.1.0] SIT · 2026-12-22 Browser Tests`); the description starts with a line with test type, environment, site, repo version/commit and installed Frappe/ERPNext/app versions (for staging set `QA_STUDIO_VERSION_CMD` in `.env.qastudio` to a command that prints `bench version` there).
+   Type and priority of each test case come from `hearingclinic/tests/classification.json` (by test file; tests tagged `@smoke` are type SMOKE). They are set when a case is created; `scripts/sync_qastudio_classification.py [--apply]` fixes existing cases.
 
 Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and changes default settings. Never run backend tests on staging or production.
 

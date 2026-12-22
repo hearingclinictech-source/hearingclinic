@@ -163,7 +163,7 @@ test.describe('Payments after the first one', () => {
     expect(await paymentEntries(invoice)).toBe(1);
   });
 
-  test('should close the invoice when the exact rest is paid', async () => {
+  test('should close the invoice when the exact rest is paid', { tag: '@smoke' }, async () => {
     await payInDialog(150);
     await expect.poll(async () => (await read(invoice)).outstanding_amount).toBe(0);
     await settle();

@@ -67,7 +67,7 @@ test.describe('Sales Invoice packages', () => {
     await page.close();
   });
 
-  test('should add every part of a package with its quantity', async () => {
+  test('should add every part of a package with its quantity', { tag: '@smoke' }, async () => {
     const parts = await startWith(flow.ITEMS.package);
     const invoice = await saved();
     expect(lines(invoice)).toEqual([`${flow.ITEMS.package} x1`, ...parts]);

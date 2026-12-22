@@ -42,7 +42,7 @@ test.describe('Value Add Card Management', () => {
     await frappe.login();
   });
 
-  test('should create VAC with suggested card value from amount paid', async ({ page }) => {
+  test('should create VAC with suggested card value from amount paid', { tag: '@smoke' }, async ({ page }) => {
     // Create new Value Add Card (use skipQuickEntry to go directly to form)
     await frappe.createNewDoc('Value Add Card', true);
 

@@ -22,7 +22,7 @@ test.describe('Customer Management', () => {
     await frappe.login();
   });
 
-  test('should create male customer with M- prefix ID', async ({ page }) => {
+  test('should create male customer with M- prefix ID', { tag: '@smoke' }, async ({ page }) => {
     // Navigate to Customer DocType and skip quick entry to get to full form
     // The quick entry dialog doesn't have customer_name or gender fields
     await frappe.createNewDoc('Customer', true);  // skipQuickEntry = true

@@ -46,7 +46,7 @@ test.describe('Delivery Note from Sales Invoice', () => {
     ]);
   });
 
-  test('should submit and create one maintenance schedule for both devices', async () => {
+  test('should submit and create one maintenance schedule for both devices', { tag: '@smoke' }, async () => {
     expect(note.docstatus).toBe(1);
     const found = await flow.getList(page, 'Maintenance Schedule', { customer }, ['custom_device_serial_number']);
     expect(found).toHaveLength(1);
