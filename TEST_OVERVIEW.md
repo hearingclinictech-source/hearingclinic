@@ -13,42 +13,11 @@
 | Browser (Playwright, `hearingclinic/tests/e2e/`) | 115 | 113 pass on 2026-12-21 (23 min); the two new tests of spec 10 passed separately | The real app, end to end |
 | Backend (Python, `test_*.py`) | 124 | 118 pass on 2026-12-21; the 6 new tests passed separately | Real server code, unevenly |
 
-## How to run (dev container)
+## How to run
 
-1. **Fresh test site** (destroys the dev site's data). It needs `scripts/test_site/config.json`, which is not in git; `scripts/test_site/refresh_config.sh` exports it from staging:
-   `ADMIN_PASSWORD=... scripts/test_site/setup_test_site.sh <load files folder>`
-2. **Browser tests:**
-   `TEST_ENV=development BASE_URL=http://<dev site>:8000 npx playwright test --workers=1`
-3. **Backend tests**, inside the container. Back up first and restore afterwards, because the tests leave records behind:
-   `bench --site development.localhost backup`
-   `bench --site development.localhost run-tests --app hearingclinic`
+Everything operational (start the dev container, run the browser and backend tests, report to QA Studio, back up and upgrade staging, refresh staging with production data, release to production, roll back) is in [TESTING_AND_DEPLOYMENT.md](TESTING_AND_DEPLOYMENT.md).
 
-4. **Report to QA Studio** (credentials in `.env.qastudio`, git-ignored; SIT = dev, RTP = staging). Add `--no-write` first: it reads QA Studio, writes nothing and dumps what it would send to `test-results/`.
-   `./run-tests-qastudio.sh --env dev --base-url http://<dev site>:8000 [--release 1.2.3] [--no-write]`
-   `./run-backend-tests-qastudio.sh [--release 1.2.3] [--no-write]` (dev container only; backs up the site first; needs `unittest-xml-reporting` in the container's bench env)
-   In QA Studio: the run's *Environment* is `dev` or `staging`; the run name starts with the test type (`[v1.1.0] SIT · 2026-12-22 Browser Tests`); the description starts with a line with test type, environment, site, repo version/commit and installed Frappe/ERPNext/app versions (for staging set `QA_STUDIO_VERSION_CMD` in `.env.qastudio` to a command that prints `bench version` there).
-   Type and priority of each test case come from `hearingclinic/tests/classification.json` (by test file; tests tagged `@smoke` are type SMOKE). They are set when a case is created; `scripts/sync_qastudio_classification.py [--apply]` fixes existing cases.
-5. **Staging (RTP): back up before every upgrade.** On the staging host (`ssh ubuntu@hc-staging`), in `~/docker/frappe_docker`. Staging is small (about 5 MB database, 2.4 MB files), so this takes seconds. Replace `pre-1.1.0` with a name for the release.
-   1. Tag the current image as the rollback:
-      `docker tag custom:15 custom:15-pre-1.1.0`
-   2. Take the backup (database, public and private files, site config):
-      `docker compose -p frappe -f compose.custom.yaml exec -T backend bench --site crm.myhearingclinic.org backup --with-files`
-   3. Copy the newest set out of the container, because the upgrade recreates the containers:
-      ```
-      mkdir -p backups/pre-1.1.0
-      CID=$(docker compose -p frappe -f compose.custom.yaml ps -q backend)
-      B=/home/frappe/frappe-bench/sites/crm.myhearingclinic.org/private/backups
-      LATEST=$(docker exec "$CID" bash -c "ls -1t $B/*-database.sql.gz | head -1 | sed 's#.*/##; s#-database.sql.gz##'")
-      for f in database.sql.gz site_config_backup.json files.tar private-files.tar; do
-        docker cp "$CID:$B/$LATEST-$f" backups/pre-1.1.0/
-      done
-      ```
-   4. Check it: `ls -lh backups/pre-1.1.0/` shows four files, `gzip -t backups/pre-1.1.0/*-database.sql.gz` is silent and `zcat backups/pre-1.1.0/*-database.sql.gz | tail -2` ends with `-- Dump completed on ...`.
-   5. Upgrade with `./upgrade-customapp.sh` (builds the image from GitHub `develop`, migrates, rebuilds assets) and check `bench version`.
-   6. Roll back only if needed: `docker tag custom:15-pre-1.1.0 custom:15`, `docker compose -f compose.custom.yaml -p frappe up -d --force-recreate`, then `bench --site crm.myhearingclinic.org restore <database dump> --force` (copy the dump back into the container's `private/backups` first).
-   The staging Administrator password is still the old production one, and staging holds the 19 Dec production copy plus E2E test records.
-
-Always pass `--app`. Without it ERPNext's test setup deletes all Item Prices and changes default settings. Never run backend tests on staging or production.
+Two rules to keep in mind when reading the results below: always pass `--app hearingclinic` to the backend tests (without it ERPNext's test setup deletes all Item Prices and changes default settings), and never run backend tests on staging or production.
 
 ## Known problems
 
