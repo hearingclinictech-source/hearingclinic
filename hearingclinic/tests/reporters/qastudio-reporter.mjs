@@ -1,16 +1,15 @@
 /**
  * Playwright reporter for QA Studio (https://github.com/QAStudio-Dev). Dependency-free: talks to the REST API with fetch.
- * Used via playwright.qastudio.config.js; the Testomat.io setup in playwright.config.js is left untouched.
+ * Used via playwright.qastudio.config.ts.
  *
  * Behaviour
  *  - one TestRun per Playwright invocation (name/milestone/environment from the options below)
  *  - one result per test = its FINAL attempt (a pass on the first try counts; a failed attempt followed by a pass is
  *    reported as passed with the failed attempts in metadata)
  *  - every test is linked to an existing QA Studio test case; only unknown tests create a case:
- *      1. `@T<id>` in the title  ->  case whose description has `Testomat ID: <id>` and whose `Source:` file matches
- *      2. suite chain (folders + describe titles) + title
- *      3. otherwise the case is created in that suite chain
- *  - `@T…`/`@S…` ids are stripped from titles; fullTitle is never sent (the server would split it into stray suites)
+ *      1. suite chain (folders + describe titles) + title
+ *      2. otherwise the case is created in that suite chain
+ *  - fullTitle is never sent (the server would split it into stray suites)
  *  - failures carry message, stack, code snippet, error location, steps, console output and screenshot/video uploads
  *  - the reporter never fails the test run: API problems are logged as warnings
  *
@@ -20,7 +19,7 @@
  *   projectId   QA_STUDIO_PROJECT_ID   QA Studio project id (not the key)
  *   runName     QA_STUDIO_RUN_NAME     default "<date> Playwright <project>"
  *   runDescription  QA_STUDIO_RUN_DESCRIPTION
- *   milestone   QA_STUDIO_MILESTONE    milestone name (find-or-create, ACTIVE) = Testomat's run group
+ *   milestone   QA_STUDIO_MILESTONE    milestone name (find-or-create, ACTIVE)
  *   environment QA_STUDIO_ENVIRONMENT
  *   dryRun      QA_STUDIO_DRY_RUN=1    read from the API, write nothing, dump the payloads to test-results/qastudio-dry-run.json
  *   consoleOutput  'failed' (default) | 'all' | 'none'
@@ -41,7 +40,7 @@ const classify = (file, smoke) => {
 
 const ANSI = /\u001b\[[0-9;]*m/g;
 const strip = (s) => (s == null ? s : String(s).replace(ANSI, ''));
-const clean = (s) => String(s ?? '').replace(/\s*@[ST][0-9a-f]{8}/g, '').trim();
+const clean = (s) => String(s ?? '').trim();
 const norm = (s) => clean(s).toLowerCase().replace(/[^a-z0-9]/g, '');
 const idOf = (r) => r?.id ?? Object.values(r ?? {}).find((v) => v && typeof v === 'object' && v.id)?.id;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -102,12 +101,11 @@ export class Resolver {
   constructor(api, pid) {
     this.api = api;
     this.pid = pid;
-    this.stats = { matchedById: 0, matchedByTitle: 0, created: 0 };
+    this.stats = { matchedByTitle: 0, created: 0 };
   }
   async load() {
     const [cases, suites] = await Promise.all([this.api.paged(`/projects/${this.pid}/cases`), this.api.call('GET', `/projects/${this.pid}/suites`)]);
     this.suites = new Map(suites.map((s) => [s.id, s]));
-    this.byTid = new Map();
     this.byKey = new Map();
     const chain = (id, seen = new Set()) => {
       const s = this.suites.get(id);
@@ -115,10 +113,8 @@ export class Resolver {
     };
     const better = (a, b) => ((b._count?.results ?? 0) - (a._count?.results ?? 0)) || String(b.createdAt).localeCompare(String(a.createdAt));
     for (const c of cases) {
-      const tid = /Testomat ID:\s*([0-9a-f]{8})/.exec(c.description ?? '')?.[1];
       const file = /\/blob\/[^/]+\/tests\/([^#\s|]+)/.exec(c.description ?? '')?.[1];
       const rec = { ...c, file };
-      if (tid) this.byTid.set(tid, [...(this.byTid.get(tid) ?? []), rec].sort(better));
       const key = this.key(chain(c.suiteId), c.title);
       this.byKey.set(key, [...(this.byKey.get(key) ?? []), rec].sort(better));
     }
@@ -138,17 +134,10 @@ export class Resolver {
     }
     return parentId;
   }
-  /** t = {tid, file, chain, title}; returns the QA Studio case id */
+  /** t = {file, chain, title}; returns the QA Studio case id */
   async resolve(t) {
-    if (t.tid) {
-      const hit = (this.byTid.get(t.tid) ?? []).find((c) => !c.file || c.file === t.file); // same @T id copied into another file => not this case
-      if (hit) return this.stats.matchedById++, hit.id;
-    }
     const hit = this.byKey.get(this.key(t.chain, t.title))?.[0];
     if (hit) return this.stats.matchedByTitle++, hit.id;
-    if (t.tid && this.byTid.has(t.tid)) {
-      console.warn(`[QA Studio] "${t.title}" carries @T${t.tid}, which belongs to a case recorded for another file: creating a new case. If the test was moved, relink it with sync_qastudio.py (test-migration) instead.`);
-    }
     const id = idOf(await this.api.call('POST', `/projects/${this.pid}/cases`, {
       title: t.title.slice(0, 500),
       description: `Created by the QA Studio reporter. Source: ${t.file}`,
@@ -172,7 +161,7 @@ const stepOf = (s) => (s.category === 'fixture' ? null : {
 });
 const joinOut = (o) => strip((o ?? []).map((x) => (typeof x === 'string' ? x : x.toString('utf-8'))).join('').trim()) || undefined;
 const rel = (f) => (f ? path.relative(process.cwd(), f) : f); // no absolute local paths in QA Studio
-const realTags = (test) => (test.tags ?? []).filter((t) => !/^@[ST][0-9a-f]{8}$/.test(t)); // Playwright turns '@T…' ids in titles into tags
+const realTags = (test) => test.tags ?? [];
 
 export default class QaStudioReporter {
   constructor(options = {}) {
@@ -274,7 +263,7 @@ export default class QaStudioReporter {
       metadata: { location: { file: rel(test.location.file), line: test.location.line, column: test.location.column }, ...(realTags(test).length ? { tags: realTags(test) } : {}) },
     };
     if (flaky && !err) {
-      // passed after a retry: keep the failure of the first failed attempt visible (as Testomat did), on a PASSED result
+      // passed after a retry: keep the failure of the first failed attempt visible on a PASSED result
       const f = flaky[0];
       payload.errorMessage = payload.error = `Passed on attempt ${result.retry + 1} after ${flaky.length} failed attempt(s). First failure: ${f.message ?? ''}`.slice(0, 4000);
       payload.stackTrace = f.stack;
@@ -302,7 +291,7 @@ export default class QaStudioReporter {
     this.counts.total++;
     this.counts[status === 'passed' ? 'passed' : failed ? 'failed' : 'skipped']++;
     this.failedAttempts.delete(test.id);
-    this.buffer.push({ payload, attachments, ref: { tid: /@T([0-9a-f]{8})/.exec(test.title)?.[1], file, chain, title, smoke: (test.tags ?? []).includes('@smoke') } });
+    this.buffer.push({ payload, attachments, ref: { file, chain, title, smoke: (test.tags ?? []).includes('@smoke') } });
     if (this.buffer.length >= this.o.batchSize) this.flush();
   }
 
@@ -344,7 +333,7 @@ export default class QaStudioReporter {
     const r = this.resolver.stats;
     const url = `${this.o.apiUrl.replace(/\/api$/, '')}/projects/${this.o.projectId}/runs/${this.runId}`;
     console.log(`\n[QA Studio] ${this.o.dryRun ? '(dry run) ' : ''}${this.counts.total} results: ${this.counts.passed} passed, ${this.counts.failed} failed, ${this.counts.skipped} skipped`
-      + ` | cases: ${r.matchedById} by @T id, ${r.matchedByTitle} by title, ${r.created} created${this.uploadErrors.length ? ` | ${this.uploadErrors.length} attachment uploads failed` : ''}`);
+      + ` | cases: ${r.matchedByTitle} by title, ${r.created} created${this.uploadErrors.length ? ` | ${this.uploadErrors.length} attachment uploads failed` : ''}`);
     if (!this.o.dryRun) console.log(`[QA Studio] run: ${url}\n`);
     for (const m of this.uploadErrors.slice(0, 3)) this.warn(m);
     if (this.o.dryRun) {

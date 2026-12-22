@@ -80,8 +80,7 @@ test.describe('Environment Configuration Check', () => {
       'DEV_ADMIN_PASSWORD',
       'STAGING_ADMIN_USER',
       'STAGING_ADMIN_PASSWORD',
-      'BASE_URL',
-      'TESTOMATIO'
+      'BASE_URL'
     ];
 
     envVars.forEach(varName => {

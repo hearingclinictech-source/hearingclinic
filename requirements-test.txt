@@ -5,11 +5,6 @@ pytest>=7.4.0
 pytest-cov>=4.1.0
 pytest-xdist>=3.3.0
 
-# Testomat.io integration
-# Install via: pip install git+https://github.com/testomatio/pytestomat.git
-# Or use check-tests CLI tool: npx @testomatio/check-tests
-check-tests>=1.0.0
-
 # Code quality
 flake8>=6.0.0
 black>=23.0.0

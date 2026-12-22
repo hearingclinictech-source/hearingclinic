@@ -103,15 +103,8 @@ jobs:
       run: |
         pip install pytest pytest-cov pytest-xdist
 
-    - name: Install Testomat CLI
-      if: env.TESTOMATIO != ''
-      run: |
-        npm install -g @testomatio/reporter
-
     - name: Run backend tests
       working-directory: frappe-bench
-      env:
-        TESTOMATIO: ${{ secrets.TESTOMATIO }}
       run: |
         # Run pytest with JUnit XML output
         pytest apps/hearingclinic/hearingclinic \
@@ -119,16 +112,6 @@ jobs:
           --cov=apps/hearingclinic \
           --cov-report=xml \
           -v
-
-    - name: Send results to Testomat.io
-      if: env.TESTOMATIO != '' && always()
-      working-directory: frappe-bench
-      env:
-        TESTOMATIO: ${{ secrets.TESTOMATIO }}
-      run: |
-        npx @testomatio/reporter \
-          --from-junit test-results.xml \
-          --title "HearingClinic Backend Tests - CI" || true
 
     - name: Generate coverage report
       working-directory: frappe-bench

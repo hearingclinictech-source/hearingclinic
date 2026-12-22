@@ -124,14 +124,14 @@ Afterwards start the bench again (2.1).
 Run from the repo root. All specs:
 
 ```bash
-TEST_ENV=development TESTOMATIO= BASE_URL=http://<address>:8000 npx --no-install playwright test --workers=1 --reporter=list
+TEST_ENV=development BASE_URL=http://<address>:8000 npx --no-install playwright test --workers=1 --reporter=list
 ```
 
 One spec, or one test by name:
 
 ```bash
-TEST_ENV=development TESTOMATIO= BASE_URL=http://<address>:8000 npx --no-install playwright test hearingclinic/tests/e2e/10-device-exceptions.spec.ts --workers=1 --reporter=list
-TEST_ENV=development TESTOMATIO= BASE_URL=http://<address>:8000 npx --no-install playwright test --workers=1 --reporter=list -g "second delivery note"
+TEST_ENV=development BASE_URL=http://<address>:8000 npx --no-install playwright test hearingclinic/tests/e2e/10-device-exceptions.spec.ts --workers=1 --reporter=list
+TEST_ENV=development BASE_URL=http://<address>:8000 npx --no-install playwright test --workers=1 --reporter=list -g "second delivery note"
 ```
 
 A full run takes about 20 minutes on dev. The specs run in order inside each file: if one test fails, the later tests of that file are skipped. Screenshots and traces of failures are in `test-results/`.
@@ -342,7 +342,7 @@ curl -s -o /dev/null -w "staging admin login: %{http_code}\n" -X POST https://hc
 From your PC, in the repo root. Browser tests only: the backend tests must never run on staging.
 
 ```bash
-TEST_ENV=staging TESTOMATIO= npx --no-install playwright test --workers=1 --reporter=list
+TEST_ENV=staging npx --no-install playwright test --workers=1 --reporter=list
 ```
 
 Or with the QA Studio report (dry run first):
@@ -502,7 +502,7 @@ dc exec -T backend bash -c "tail -n 30 sites/$S/logs/web.error.log 2>/dev/null" 
 The counts are production's. Then run a first spec before the full RTP (3.5):
 
 ```bash
-TEST_ENV=staging TESTOMATIO= npx --no-install playwright test hearingclinic/tests/e2e/00-verify-env.spec.ts --workers=1 --reporter=list
+TEST_ENV=staging npx --no-install playwright test hearingclinic/tests/e2e/00-verify-env.spec.ts --workers=1 --reporter=list
 ```
 
 ### 4.4 Test customers (optional)

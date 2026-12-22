@@ -112,18 +112,6 @@ npx playwright test 01-customer-management.spec.ts
 npx playwright test --grep "customer"
 ```
 
-### With Testomat.io Reporting
-
-```bash
-# Set your Testomat.io API key
-export TESTOMATIO=your-api-key-here
-
-# Run tests with reporting
-npm run test:e2e
-
-# Results will be uploaded to Testomat.io
-```
-
 ### Debug Mode
 
 ```bash
@@ -244,13 +232,6 @@ This opens the Playwright HTML report with:
 - Videos on failure
 - Traces for debugging
 
-### Testomat.io Dashboard
-
-If running with `TESTOMATIO` set:
-1. Go to https://app.testomat.io
-2. Navigate to your project
-3. View E2E test results with suite "E2E Tests"
-
 ## Test Environment Configuration
 
 ### Change Base URL
@@ -323,8 +304,6 @@ Add to `.github/workflows/test.yml`:
     bench start &
     sleep 30
     npm run test:e2e
-  env:
-    TESTOMATIO: ${{ secrets.TESTOMATIO_API_KEY }}
 ```
 
 ### Cross-Browser Testing
@@ -343,7 +322,7 @@ projects: [
 
 - **Playwright Docs**: https://playwright.dev
 - **Frappe Testing**: https://frappeframework.com/docs/v14/user/en/testing
-- **Testomat.io**: https://docs.testomat.io
+- **QA Studio reporting**: see `TESTING_AND_DEPLOYMENT.md`
 - **Main Test Strategy**: See `E2E_TEST_STRATEGY.md` in app root
 
 ## Support

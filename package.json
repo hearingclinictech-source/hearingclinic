@@ -20,7 +20,6 @@
   "license": "MIT",
   "devDependencies": {
     "@playwright/test": "1.61.1",
-    "@testomatio/reporter": "1.6.17",
     "dotenv": "17.4.2"
   },
   "dependencies": {
