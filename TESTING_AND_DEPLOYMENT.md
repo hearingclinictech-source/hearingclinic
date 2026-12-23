@@ -117,6 +117,12 @@ Then build the site. `<load files folder>` holds `master-data/` and `test-data/`
 ADMIN_PASSWORD='<new dev admin password>' scripts/test_site/setup_test_site.sh "<load files folder>"
 ```
 
+To get the front-desk staff account on the new site as well (same roles as on staging; it shows permission problems that Administrator never sees), add its login:
+
+```bash
+ADMIN_PASSWORD='<new dev admin password>' STAFF_USER='<staff email>' STAFF_PASSWORD='<staff password>' scripts/test_site/setup_test_site.sh "<load files folder>"
+```
+
 Afterwards start the bench again (2.1).
 
 ### 2.5 Browser tests (Playwright)
