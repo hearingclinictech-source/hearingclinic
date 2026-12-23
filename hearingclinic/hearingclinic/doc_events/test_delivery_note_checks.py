@@ -4,6 +4,7 @@ from frappe.tests.utils import FrappeTestCase
 from hearingclinic.hearingclinic.doc_events.delivery_note_checks import (
 	_serials,
 	check_no_warranty_extension,
+	check_warranty_item,
 	check_serial_numbers,
 )
 
@@ -57,3 +58,17 @@ class TestDeliveryNoteChecks(FrappeTestCase):
 		returned = self._note({"item_code": self._extension_item(), "qty": -1})
 		returned.is_return = 1
 		check_no_warranty_extension(returned)
+
+	def test_hearing_aids_without_warranty_item_are_refused(self):
+		note = self._note({"item_code": self._hearing_aid(), "qty": 1})
+		with self.assertRaises(frappe.ValidationError):
+			check_warranty_item(note)
+
+	def test_hearing_aids_with_warranty_item_and_other_notes_pass(self):
+		warranty = frappe.db.get_value("Item", {"item_group": "Warranty"}, "name")
+		check_warranty_item(self._note({"item_code": self._hearing_aid(), "qty": 1}, {"item_code": warranty, "qty": 1}))
+		other = frappe.db.get_value("Item", {"item_group": ["not in", ["Hearing Aids", "Warranty"]]}, "name")
+		check_warranty_item(self._note({"item_code": other, "qty": 1}))
+		returned = self._note({"item_code": self._hearing_aid(), "qty": -1})
+		returned.is_return = 1
+		check_warranty_item(returned)

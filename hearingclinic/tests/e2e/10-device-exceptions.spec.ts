@@ -188,7 +188,7 @@ test.describe('Device handover exceptions', () => {
     const refusal = await insertByHand(page, {
       doctype: 'Delivery Note', customer, items: [{ doctype: 'Delivery Note Item', item_code: 'WAR-EXT-0001', qty: 1 }],
     });
-    expect(refusal, 'the extension was saved on a delivery note').toContain('cannot be added to a Delivery Note');
+    expect(refusal, 'the extension was saved on a delivery note').toContain('cannot be put on a Delivery Note');
   });
 
   test('should refuse an invoice with an extension row that has no serial numbers or start date', async ({ page }) => {
@@ -202,5 +202,25 @@ test.describe('Device handover exceptions', () => {
       await insertByHand(page, { ...invoice, items: [{ ...row, custom_warranty_serial_number: serials.join(' | '),
         custom_extension_start_date: invoice.posting_date }] }),
       'a complete extension row was refused').toBeNull();
+  });
+
+  test('should refuse to submit a delivery note with hearing aids but no warranty item', async ({ page }) => {
+    await flow.sellAndDeliver(page, frappe, customer, serials);
+    const outcome = await page.evaluate(async ([customer, item, serial]) => {
+      const w = (window as any);
+      const frappe = w.frappe;
+      try {
+        const doc = { doctype: 'Delivery Note', customer,
+          items: [{ doctype: 'Delivery Note Item', item_code: item, qty: 1, custom_device_serial_number: serial }] };
+        const saved = (await frappe.call('frappe.client.insert', { doc })).message;
+        await frappe.call('frappe.client.submit', { doc: saved });
+        return { name: saved.name, refusal: null };
+      } catch (e: any) {
+        frappe.hide_msgprint(true);
+        return { name: null, refusal: String(e?.responseText || e) };
+      }
+    }, [customer, flow.ITEMS.hearingAid, `${serials[0]}-X`]);
+    expect(outcome.refusal, 'the delivery note was submitted without a warranty item').toContain('needs a warranty item');
+    expect(outcome.refusal, 'the message does not name the standard warranty items').toContain('WAR-0001');
   });
 });

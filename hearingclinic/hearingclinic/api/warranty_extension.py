@@ -140,7 +140,6 @@ def create_warranty_sales_invoice(customer, warranty_item, serial_numbers, start
     si.customer = customer
     si.posting_date = nowdate()
     si.set_posting_time = 1
-    
     # Get default company
     company = frappe.defaults.get_user_default("Company")
     si.company = company
@@ -166,6 +165,10 @@ def create_warranty_sales_invoice(customer, warranty_item, serial_numbers, start
         si.submit()
         frappe.log_error(f"Sales Invoice created and submitted: {si.name}", "Extension SI Creation")
     else:
+        # insert() fills in the user's default POS Profile but no payment rows, so the draft could not be
+        # submitted. Leave the profile empty like on a new invoice: staff choose it, which fills the payments.
+        frappe.db.set_value("Sales Invoice", si.name, "pos_profile", None, update_modified=False)
+        si.pos_profile = None
         frappe.log_error(f"Sales Invoice created as draft: {si.name}", "Extension SI Creation")
     
     return si

@@ -10,8 +10,8 @@
 
 | Layer | Tests | Last result (dev, 2026-12-21) | What it really checks |
 |---|---|---|---|
-| Browser (Playwright, `hearingclinic/tests/e2e/`) | 115 | 113 pass on 2026-12-21 (23 min); the two new tests of spec 10 passed separately | The real app, end to end |
-| Backend (Python, `test_*.py`) | 124 | 118 pass on 2026-12-21; the 6 new tests passed separately | Real server code, unevenly |
+| Browser (Playwright, `hearingclinic/tests/e2e/`) | 116 | 113 pass on 2026-12-21 (23 min); the new tests of spec 10 passed separately | The real app, end to end |
+| Backend (Python, `test_*.py`) | 126 | 118 pass on 2026-12-21; the 8 new tests passed separately | Real server code, unevenly |
 
 ## How to run
 
@@ -171,7 +171,7 @@ Two rules to keep in mind when reading the results below: always pass `--app hea
 | should not offer or accept "Value Add Card" as a final payment | A card cannot be booked as an instalment without being charged |
 | should take any final payment as a bank payment: reference number needed, booked to the bank account (accepted as is) | Documents the accepted behaviour of cash instalments |
 
-### Handover exceptions — `10-device-exceptions.spec.ts` (10)
+### Handover exceptions — `10-device-exceptions.spec.ts` (11)
 
 | Test | Use case |
 |---|---|
@@ -185,6 +185,7 @@ Two rules to keep in mind when reading the results below: always pass `--app hea
 | cancelling an extension invoice should end the extension schedule | Extension sale is undone: no visits stay planned |
 | should refuse a warranty extension typed onto a delivery note | An extension is sold on an invoice only; a note with an extension row cannot be saved |
 | should refuse an invoice with an extension row that has no serial numbers or start date | An invoice typed by hand cannot be paid without creating the extension visits; a complete row is accepted |
+| should refuse to submit a delivery note with hearing aids but no warranty item | Without a warranty item there would be no maintenance schedule; the message names the standard warranty items |
 
 ### Permissions — `11-staff-permissions.spec.ts` (9)
 
@@ -423,7 +424,7 @@ Two rules to keep in mind when reading the results below: always pass `--app hea
 | `test_visit_months_for_each_extension_length` | A warranty extension gets visits every 6 months, and at the end |
 | `test_every_visit_gets_a_date_in_order_and_the_last_is_at_the_end` | All extension visits are dated, in order, for six start dates |
 
-### Delivery note rules — `test_delivery_note_checks.py` (7)
+### Delivery note rules — `test_delivery_note_checks.py` (9)
 
 | Test | Use case |
 |---|---|
@@ -434,6 +435,8 @@ Two rules to keep in mind when reading the results below: always pass `--app hea
 | `test_other_items_need_no_serial` | Accessories and packages need no serial number |
 | `test_warranty_extension_on_delivery_note_is_refused` | An extension row on a delivery note cannot be saved |
 | `test_other_items_and_returns_pass_the_extension_rule` | Normal rows and returns are not affected by that rule |
+| `test_hearing_aids_without_warranty_item_are_refused` | Hearing aids on a note without a standard warranty item cannot be submitted |
+| `test_hearing_aids_with_warranty_item_and_other_notes_pass` | With a warranty item, without hearing aids, or on a return the rule does not apply |
 
 ### Extension rows on invoices — `test_extension_rows.py` (4)
 

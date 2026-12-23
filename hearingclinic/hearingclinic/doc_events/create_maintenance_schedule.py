@@ -3,6 +3,8 @@ import frappe
 from frappe import _
 from frappe.utils import add_months, getdate, today
 
+from hearingclinic.hearingclinic.doc_events.delivery_note_checks import standard_warranty_items
+
 # Configuration Constants
 RECURRING_INTERVAL_MONTHS = 6  # Interval for recurring maintenance visits
 
@@ -121,17 +123,30 @@ def extract_sale_information(doc):
             continue
     
     # Validate we have all required information
+    if not hearing_aid_items and not serial_numbers_list:
+        # Nothing that needs a schedule (e.g. accessories only): stay quiet
+        has_aid = any(
+            frappe.db.get_value("Item", i.item_code, "item_group") == "Hearing Aids" for i in doc.items
+        )
+        if not has_aid:
+            return None
+
     if not warranty_months:
         frappe.msgprint(
-            _("No warranty item with custom_warranty field found in Delivery Note"), 
-            indicator="orange"
+            _("The Delivery Note is submitted, but NO maintenance schedule was created: it has no standard warranty "
+              "item. To fix it, cancel this Delivery Note, add one of these items and submit again: {0}. (Not a "
+              "'Warranty Extension' item: those are only sold on a Sales Invoice.)").format(standard_warranty_items()),
+            title=_("No Maintenance Schedule"),
+            indicator="orange",
         )
         return None
     
     if not serial_numbers_list:
         frappe.msgprint(
-            _("No hearing aid items with serial numbers found in Delivery Note"),
-            indicator="orange"
+            _("The Delivery Note is submitted, but NO maintenance schedule was created: no hearing aid row has a "
+              "device serial number."),
+            title=_("No Maintenance Schedule"),
+            indicator="orange",
         )
         return None
     
