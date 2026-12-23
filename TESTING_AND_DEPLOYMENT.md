@@ -420,8 +420,8 @@ On the staging host. First set a few shortcuts (the database root password is re
 ```bash
 cd ~/docker/frappe_docker
 S=crm.myhearingclinic.org
-D=$(ls -d ~/docker/frappe_docker/backups/prod-* | tail -1)
-STAMP=$(ls $D/*-database.sql.gz | sed 's#.*/##; s#-database.sql.gz$##')
+D=$(command ls -d ~/docker/frappe_docker/backups/prod-2* | tail -1)
+STAMP=$(command ls $D/*-database.sql.gz | sed 's#.*/##; s#-database.sql.gz$##')
 B=/home/frappe/frappe-bench/sites/$S/private/backups/prod
 PW=$(docker inspect frappe-db-1 --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^MYSQL_ROOT_PASSWORD=//p')
 dc() { docker compose -f compose.custom.yaml -p frappe "$@"; }
@@ -440,7 +440,7 @@ dc stop scheduler queue-short queue-long
 ```bash
 dc exec -T backend mkdir -p $B </dev/null
 for f in $D/*; do docker cp "$f" frappe-backend-1:$B/; done
-dc exec -T -u root backend chown -R frappe:frappe $B </dev/null
+dc exec -T -u root backend chown -R frappe: $B </dev/null
 ```
 
 3. **Restore** (replaces the staging database; takes a few minutes):
@@ -454,7 +454,7 @@ be --force restore $B/${STAMP}-database.sql.gz --db-root-password "$PW" --with-p
 ```bash
 be set-config -p mute_emails 1
 be disable-scheduler
-be mariadb -e "update \`tabEmail Account\` set enable_incoming=0, enable_outgoing=0; update tabWebhook set enabled=0; select enable_incoming, enable_outgoing, count(*) from \`tabEmail Account\` group by 1,2; select count(*) queued_mail from \`tabEmail Queue\` where status='Not Sent'"
+be mariadb -e "set sql_safe_updates=0; update \`tabEmail Account\` set enable_incoming=0, enable_outgoing=0; update tabWebhook set enabled=0; select enable_incoming, enable_outgoing, count(*) from \`tabEmail Account\` group by 1,2; select count(*) queued_mail from \`tabEmail Queue\` where status='Not Sent'"
 ```
 
 The result shows only `0 0` rows. Clear the queue if `queued_mail` is not 0:

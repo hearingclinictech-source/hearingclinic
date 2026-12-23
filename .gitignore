@@ -30,3 +30,6 @@ scripts/test_site/config.json
 .env.local
 .tests.env
 .env.qastudio
+
+# lists of customer data for the data-fix scripts
+scripts/data_fixes/*.csv
