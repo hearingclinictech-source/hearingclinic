@@ -1,5 +1,6 @@
 import frappe
 from frappe import _
+from frappe.utils import flt
 
 @frappe.whitelist()
 def create_delivery_note_from_invoice(sales_invoice_name):
@@ -23,12 +24,8 @@ def create_delivery_note_from_invoice(sales_invoice_name):
         frappe.throw(_("Sales Invoice must be submitted to create Delivery Note"))
     
     # Check if Delivery Note already exists for this invoice
-    existing_dn = frappe.db.exists("Delivery Note Item", {
-        "against_sales_invoice": sales_invoice_name
-    })
-    
-    if existing_dn:
-        frappe.msgprint(_("A Delivery Note may already exist for this invoice. Please check."))
+    # (a second note for items that are already delivered is refused further down)
+    already_delivered_on = set()
     
     # Create new Delivery Note
     delivery_note = frappe.new_doc("Delivery Note")
@@ -72,6 +69,21 @@ def create_delivery_note_from_invoice(sales_invoice_name):
         if item_group not in ["Hearing Aids", "Warranty"]:
             continue
         
+        # Skip what is already on a Delivery Note (draft or submitted) for this invoice line
+        delivered = frappe.db.sql(
+            """
+            select dn.name, coalesce(sum(dni.qty), 0)
+            from `tabDelivery Note Item` dni
+            join `tabDelivery Note` dn on dn.name = dni.parent
+            where dni.si_detail = %s and dn.docstatus < 2
+            group by dn.name
+            """,
+            (item.name,),
+        )
+        if sum(flt(qty) for _name, qty in delivered) >= flt(item.qty):
+            already_delivered_on.update(name for name, _qty in delivered)
+            continue
+
         dn_item = delivery_note.append("items", {})
         dn_item.item_code = item.item_code
         dn_item.item_name = item.item_name
@@ -101,6 +113,14 @@ def create_delivery_note_from_invoice(sales_invoice_name):
         items_copied += 1
     
     # Check if any items were copied
+    if items_copied == 0 and already_delivered_on:
+        frappe.throw(
+            _("Everything on this invoice has already been delivered: {0}").format(
+                ", ".join("<a href='/app/delivery-note/{0}'>{0}</a>".format(n) for n in sorted(already_delivered_on))
+            ),
+            title=_("Already Delivered"),
+        )
+
     if items_copied == 0:
         frappe.throw(_("No eligible items found to create Delivery Note. Please ensure items are from 'Hearing Aids' item group."))
     

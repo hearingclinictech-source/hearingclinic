@@ -1,7 +1,12 @@
 #!/bin/bash
 
 # Production Deployment Script
-# Replaces production branch with exact copy of develop branch
+# Releases develop to production:
+#   1. sets the new version (MAJOR.MINOR.PATCH) in hearingclinic/__init__.py and package.json on develop
+#      (develop is the single source of the version) and commits/pushes it
+#   2. replaces the production branch with an exact copy of develop
+#   3. tags the production commit v<version> and pushes branch and tag
+# Versioning: PATCH = bug fixes only, MINOR = new behaviour or rules, MAJOR = needs a data migration or new setup
 
 set -e  # Exit on error
 
@@ -48,8 +53,13 @@ git pull origin develop
 echo -e "${GREEN}Enter the new version number (current: $(grep __version__ hearingclinic/__init__.py | cut -d'"' -f2)):${NC}"
 read -r VERSION
 
-if [ -z "$VERSION" ]; then
-    echo -e "${RED}Error: Version cannot be empty${NC}"
+if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo -e "${RED}Error: Version must look like 1.2.3 (MAJOR.MINOR.PATCH)${NC}"
+    exit 1
+fi
+
+if git rev-parse -q --verify "refs/tags/v$VERSION" > /dev/null; then
+    echo -e "${RED}Error: Tag v$VERSION already exists. Choose a new version.${NC}"
     exit 1
 fi
 
@@ -61,6 +71,14 @@ if [ -z "$COMMIT_MESSAGE" ]; then
     echo -e "${RED}Error: Commit message cannot be empty${NC}"
     exit 1
 fi
+
+# Set the version on develop, so develop and production always agree
+echo -e "${YELLOW}Setting version $VERSION on develop...${NC}"
+sed -i "s/__version__ = \".*\"/__version__ = \"$VERSION\"/" hearingclinic/__init__.py
+sed -i "0,/\"version\": \".*\"/s//\"version\": \"$VERSION\"/" package.json
+git add hearingclinic/__init__.py package.json
+git commit -m "release: version $VERSION" || echo "Version already $VERSION on develop"
+git push origin develop
 
 # Switch to production branch
 echo -e "${YELLOW}Switching to production branch...${NC}"
@@ -77,10 +95,6 @@ git rm -rf . ':!.git' 2>/dev/null || true
 # Copy everything from develop
 git checkout develop -- .
 
-# Update version in __init__.py
-echo -e "${YELLOW}Updating version to $VERSION in __init__.py...${NC}"
-sed -i "s/__version__ = \".*\"/__version__ = \"$VERSION\"/" hearingclinic/__init__.py
-
 # Remove app_include_css from hooks.py if it exists
 echo -e "${YELLOW}Removing app_include_css from hooks.py...${NC}"
 sed -i '/^app_include_css = /d' hearingclinic/hooks.py 2>/dev/null || true
@@ -92,9 +106,10 @@ git add -A
 echo -e "${YELLOW}Creating production commit...${NC}"
 git commit -m "$COMMIT_MESSAGE"
 
-# Push to production
-echo -e "${YELLOW}Pushing to production branch...${NC}"
-git push origin production
+# Tag the release and push branch and tag
+git tag -a "v$VERSION" -m "Release $VERSION"
+echo -e "${YELLOW}Pushing to production branch and tag v$VERSION...${NC}"
+git push origin production "v$VERSION"
 
 echo -e "${GREEN}Successfully deployed to production!${NC}"
 echo -e "${GREEN}Version: $VERSION${NC}"

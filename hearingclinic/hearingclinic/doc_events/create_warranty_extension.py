@@ -11,6 +11,36 @@ from frappe.utils import add_months, getdate
 RECURRING_INTERVAL_MONTHS = 6  # Interval for recurring maintenance visits
 
 
+def validate_extension_rows(doc, method=None):
+    """
+    An extension row needs the serial numbers and the start date, because the maintenance
+    schedule is built from them on submit. Without them the invoice would be paid and
+    no visits created (silently). The 'Create Warranty Extension' button fills both.
+    """
+    if doc.get("is_return"):
+        return
+    problems = []
+    for row in doc.items:
+        if not row.item_code or frappe.get_cached_value("Item", row.item_code, "item_group") != "Warranty Extension":
+            continue
+        missing = []
+        if not (row.get("custom_warranty_serial_number") or "").strip():
+            missing.append(_("Warranty Serial Number"))
+        if not row.get("custom_extension_start_date"):
+            missing.append(_("Extension Start Date"))
+        if not frappe.get_cached_value("Item", row.item_code, "custom_warranty"):
+            missing.append(_("warranty length on the item"))
+        if missing:
+            problems.append(_("Row {0}: {1} is missing: {2}").format(row.idx, row.item_code, ", ".join(missing)))
+    if problems:
+        frappe.throw(
+            _("A warranty extension needs its device serial numbers and start date, otherwise no maintenance "
+              "visits are created. Use the 'Create Warranty Extension' button on the customer's Maintenance Schedule, "
+              "or fill in:") + "<br>" + "<br>".join(problems),
+            title=_("Warranty Extension Incomplete"),
+        )
+
+
 def create_maintenance_schedule_from_sales_invoice(doc, method=None):
     """
     Hook function for Sales Invoice on_submit event.
@@ -168,7 +198,7 @@ def create_extension_maintenance_schedule(sales_invoice, warranty_months, start_
         "item_name": f'{sales_invoice.customer} - {warranty_item.item_code} Extension',
         "start_date": start_date,
         "end_date": add_months(start_date, warranty_months),
-        "periodicity": "Monthly",
+        "periodicity": "Random",  # visit dates are set by us; ERPNext rejects a count that does not match "Monthly"
         "no_of_visits": recurring_visits,
         "sales_person": getattr(sales_invoice, 'sales_person', None)
     })
@@ -259,3 +289,30 @@ def set_extension_visit_dates(maintenance_schedule, start_date, warranty_months)
         frappe.log_error(f"Added final extension visit at month {warranty_months}", "Extension Visit Dates Set")
     
     frappe.log_error(f"Set {schedule_index} extension visit dates", "Extension Visit Dates Set")
+
+
+def cancel_extension_schedules(doc, method=None):
+    """Cancelling an extension invoice also cancels the extension schedule it created."""
+    for item in doc.items:
+        serials = item.get("custom_warranty_serial_number")
+        if not serials or frappe.get_cached_value("Item", item.item_code, "item_group") != "Warranty Extension":
+            continue
+        start_date = item.get("custom_extension_start_date") or doc.posting_date
+        names = frappe.db.sql_list(
+            """
+            select ms.name from `tabMaintenance Schedule` ms
+            join `tabMaintenance Schedule Item` msi on msi.parent = ms.name
+            where ms.docstatus = 1 and ms.customer = %s and ms.custom_device_serial_number = %s
+              and ms.transaction_date = %s and msi.item_code = %s
+            """,
+            (doc.customer, serials, start_date, item.item_code),
+        )
+        for name in names:
+            try:
+                frappe.get_doc("Maintenance Schedule", name).cancel()
+            except frappe.LinkExistsError:
+                frappe.throw(
+                    _("The invoice cannot be cancelled: its extension schedule {0} already has visits recorded. "
+                      "Cancel those visits first.").format(name),
+                    title=_("Maintenance Visits Exist"),
+                )

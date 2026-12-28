@@ -7,6 +7,25 @@ def before_save(doc, method):
         doc.custom_customer_id = generate_customer_id(doc)
     else:
         validate_customer_id_matches_gender(doc)
+    # Only when the ID is new or changed, so customers that already share an ID can still be saved
+    if doc.is_new() or doc.has_value_changed("custom_customer_id"):
+        validate_customer_id_is_unique(doc)
+
+
+def validate_customer_id_is_unique(doc):
+    """Another customer must not have the same ID"""
+    other = frappe.db.get_value(
+        "Customer",
+        {"custom_customer_id": doc.custom_customer_id, "name": ["!=", doc.name or ""]},
+        ["name", "customer_name"],
+        as_dict=True,
+    )
+    if other:
+        frappe.throw(
+            _("Customer ID {0} is already used by {1} ({2}).").format(
+                doc.custom_customer_id, other.customer_name, other.name),
+            title=_("Duplicate Customer ID"),
+        )
 
 
 def generate_customer_id(doc):

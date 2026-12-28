@@ -11,10 +11,9 @@ from hearingclinic.hearingclinic.doc_events.customer_id import (
 	validate_customer_id_matches_gender
 )
 
-# Load ERPNext fixtures - We only need Customer Group and Territory
-# We create our own test customers, so we don't load ERPNext's Customer test_records
-test_dependencies = ["Customer Group", "Territory"]
-test_ignore = ["Customer", "Lead"]  # Avoid circular dependency: Customer->Lead->Customer
+# The tests use the site's own data. ERPNext's test records are not loaded.
+test_dependencies = []
+test_ignore = ["Customer", "Lead"]
 
 
 class TestCustomerID(FrappeTestCase):

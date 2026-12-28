@@ -33,10 +33,21 @@ def record_final_payment(invoice_name, payment_amount, mode_of_payment,
         frappe.throw(_("Sales Invoice {0} not found").format(invoice_name))
     
     invoice = frappe.get_doc("Sales Invoice", invoice_name)
-    
+
+    # The caller must be allowed to write to the invoice and to create payments.
+    # The checks are explicit because the Payment Entry is built below with
+    # administrator rights: staff have no access to Bank Account, which ERPNext
+    # reads while it sets up the payment.
+    invoice.check_permission("write")
+    frappe.has_permission("Payment Entry", "create", throw=True)
+
     if invoice.docstatus != 1:
         frappe.throw(_("Sales Invoice must be submitted"))
     
+    # A Payment Entry books money but does not touch any card
+    if mode_of_payment == "Value Add Card":
+        frappe.throw(_("A Value Add Card cannot be used for a final payment. Choose another mode of payment."))
+
     # Validate payment amount
     payment_amount = flt(payment_amount)
     outstanding_amount = flt(invoice.outstanding_amount)
@@ -50,7 +61,14 @@ def record_final_payment(invoice_name, payment_amount, mode_of_payment,
         frappe.throw(_("Payment amount cannot exceed outstanding amount of {0}").format(outstanding_amount))
     
     # Create Payment Entry using ERPNext's standard function
-    pe = get_payment_entry("Sales Invoice", invoice_name, bank_amount=payment_amount)
+    # ERPNext checks read access to the bank account while building the entry.
+    # Build it as Administrator; the caller's rights were checked above.
+    caller = frappe.session.user
+    frappe.set_user("Administrator")
+    try:
+        pe = get_payment_entry("Sales Invoice", invoice_name, bank_amount=payment_amount)
+    finally:
+        frappe.set_user(caller)
     
     # Update payment entry with provided details
     pe.mode_of_payment = mode_of_payment
@@ -177,7 +195,8 @@ def override_pos_payment_amount(doc, method=None):
         doc: Sales Invoice document
         method: Hook method name (unused)
     """
-    if not doc.is_pos:
+    # Card invoices are worked out in handle_vac_sales_invoice
+    if not doc.is_pos or doc.value_add_card:
         return
 
     # Only process for unsaved/unsubmitted documents

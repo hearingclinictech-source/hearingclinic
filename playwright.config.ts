@@ -28,14 +28,7 @@ export default defineConfig({
   workers: 1, // Single worker to avoid database conflicts
 
   // Reporter configuration
-  reporter: process.env.TESTOMATIO ? [
-    ['list'],
-    ['@testomatio/reporter/lib/adapter/playwright.js', {
-      apiKey: process.env.TESTOMATIO
-    }]
-  ] : [
-    ['list']
-  ],
+  reporter: [['list']],
 
   // Shared settings for all projects
   use: {

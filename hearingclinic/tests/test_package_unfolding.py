@@ -6,10 +6,9 @@ import frappe
 from frappe.tests.utils import FrappeTestCase
 from frappe.utils import nowdate
 
-# Load ERPNext fixtures - Product Bundle tests need Item fixtures
-# We create custom test customers and items to avoid Lead circular dependency
-test_dependencies = ["Customer Group", "Territory", "Item Group", "UOM", "Warehouse"]
-test_ignore = ["Customer", "Lead", "Item"]  # Avoid circular dependency
+# The tests use the site's own data. ERPNext's test records are not loaded.
+test_dependencies = []
+test_ignore = ["Customer", "Lead"]
 
 
 class TestPackageUnfolding(FrappeTestCase):
@@ -197,10 +196,12 @@ class TestPackageUnfolding(FrappeTestCase):
 
 		invoice.save(ignore_permissions=True)
 
-		# Now set component rates to 0 (simulating what the JS script does)
+		# Now set component rates to 0 (simulating what the JS script does).
+		# The form records this as a 100% discount; without it the server refills the price.
 		for item in invoice.items:
 			if item.item_code != "_Test Package Basic":
 				item.rate = 0
+				item.discount_percentage = 100
 
 		invoice.save(ignore_permissions=True)
 

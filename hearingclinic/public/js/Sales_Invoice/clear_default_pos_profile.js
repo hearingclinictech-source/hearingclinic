@@ -3,6 +3,21 @@
  * Forces users to manually select a POS Profile instead of auto-selecting one
  */
 
+// ERPNext fills the POS Profile of a return in again once the server has answered
+function clear_profile_after(frm, promise) {
+    if (promise && promise.then) {
+        promise.then(() => {
+            setTimeout(() => {
+                if (frm.doc.is_return && frm.doc.pos_profile) {
+                    frm.doc.pos_profile = null;
+                    frm.refresh_field('pos_profile');
+                }
+            }, 100);
+        });
+    }
+    return promise;
+}
+
 // Override set_pos_data to intercept the callback after set_missing_values
 (function() {
     frappe.provide('erpnext.accounts');
@@ -15,9 +30,9 @@
             erpnext.accounts.SalesInvoiceController.prototype.set_pos_data = function() {
                 const frm = this.frm;
 
-                // Don't interfere with return invoices - they need their POS Profile cleared differently
+                // A return keeps the payments copied from the sale but shows no POS Profile
                 if (frm.doc.is_return) {
-                    return original_set_pos_data.apply(this, arguments);
+                    return clear_profile_after(frm, original_set_pos_data.apply(this, arguments));
                 }
 
                 // Store original callback
@@ -55,9 +70,9 @@ frappe.ui.form.on('Sales Invoice', {
             const original_set_pos_data = erpnext.accounts.SalesInvoiceController.prototype.set_pos_data;
 
             erpnext.accounts.SalesInvoiceController.prototype.set_pos_data = function() {
-                // Don't interfere with return invoices
+                // A return keeps the payments copied from the sale but shows no POS Profile
                 if (this.frm.doc.is_return) {
-                    return original_set_pos_data.apply(this, arguments);
+                    return clear_profile_after(this.frm, original_set_pos_data.apply(this, arguments));
                 }
 
                 const promise = original_set_pos_data.apply(this, arguments);
@@ -138,6 +153,16 @@ frappe.ui.form.on('Sales Invoice', {
     },
 
     pos_profile: function(frm) {
+        // A return never has a POS Profile. ERPNext fills one in after the form is
+        // loaded, so clear it again here (the refund payments stay as they are).
+        if (frm.doc.is_return && frm.doc.pos_profile) {
+            setTimeout(() => {
+                frm.doc.pos_profile = null;
+                frm.refresh_field('pos_profile');
+            }, 0);
+            return;
+        }
+
         // Mark that user has manually selected a POS Profile
         // This flag allows the normal POS Profile logic to work
         if (frm.doc.pos_profile) {

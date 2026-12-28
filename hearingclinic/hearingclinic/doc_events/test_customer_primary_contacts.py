@@ -47,7 +47,8 @@ class TestCustomerPrimaryContacts(FrappeTestCase):
             "customer_name": "_Test Customer Address",
             "customer_type": "Individual",
             "customer_group": "Individual",
-            "territory": "All Territories"
+            "territory": "All Territories",
+            "gender": "Male",
         })
         customer.insert(ignore_permissions=True)
 
@@ -88,7 +89,8 @@ class TestCustomerPrimaryContacts(FrappeTestCase):
             "customer_name": "_Test Customer Contact",
             "customer_type": "Individual",
             "customer_group": "Individual",
-            "territory": "All Territories"
+            "territory": "All Territories",
+            "gender": "Male",
         })
         customer.insert(ignore_permissions=True)
 
@@ -133,6 +135,7 @@ class TestCustomerPrimaryContacts(FrappeTestCase):
             "customer_type": "Individual",
             "customer_group": "Individual",
             "territory": "All Territories",
+            "gender": "Male",
             # Address fields (these would come from quick entry form)
             "address_line1": "789 Integration Ave",
             "city": "Integration City",

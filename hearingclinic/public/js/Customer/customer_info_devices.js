@@ -553,7 +553,7 @@ function display_items_table(frm, summary_items, detail_items, total_revenue, in
     detail_items.sort((a, b) => new Date(b.posting_date) - new Date(a.posting_date));
     
     detail_items.forEach(item => {
-        let device_serial = item.device_serial || '-';
+        let device_serial = item.device_serial ? frappe.utils.escape_html(item.device_serial) : '-';
         
         let ear_display = '-';
         if (item.for_ear) {
@@ -568,8 +568,8 @@ function display_items_table(frm, summary_items, detail_items, total_revenue, in
             <tr>
                 <td>${frappe.datetime.str_to_user(item.posting_date)}</td>
                 <td><a href="/app/sales-invoice/${item.parent}" >${item.parent}</a></td>
-                <td><a href="/app/item/${encodeURIComponent(item.item_code)}" >${item.item_code}</a></td>
-                <td>${item.item_name || '-'}</td>
+                <td><a href="/app/item/${encodeURIComponent(item.item_code)}" >${frappe.utils.escape_html(item.item_code)}</a></td>
+                <td>${frappe.utils.escape_html(item.item_name || '-')}</td>
                 <td style="font-family: monospace; font-size: 12px;">${device_serial}</td>
                 <td style="text-align: center;">${ear_display}</td>
                 <td>${dn_link}</td>
